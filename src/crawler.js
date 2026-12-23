@@ -204,17 +204,64 @@
       chrome.storage.local.get([STORAGE_KEY, HISTORY_KEY], (res) => {
         if (chrome.runtime && chrome.runtime.lastError) return;
         const arr = Array.isArray(res[STORAGE_KEY]) ? res[STORAGE_KEY] : [];
+        crawledMap.clear();
         for (const item of arr) {
-          if (item && item.key) crawledMap.set(item.key, item);
+          if (item && (item.key || item.tenHocPhan || item.maHocPhan)) {
+            const k = item.key || item.lopTinChi || item.tenHocPhan || item.maHocPhan;
+            crawledMap.set(k, item);
+          }
         }
         historyCache = Array.isArray(res[HISTORY_KEY]) ? res[HISTORY_KEY] : [];
+        repairAllCrawled();
         renderUI();
       });
     } catch (_) {}
   }
 
+  function foldNameSimple(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function isValidCourseCode(str) {
     return /^[A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*$/i.test(String(str || '').trim());
+  }
+
+  function isValidSemester(str) {
+    const s = String(str || '').trim();
+    if (!s) return false;
+    if (/^(học phần|lớp tín chỉ|toàn học phần|điểm thi|điểm học phần|--)$/i.test(s)) return false;
+    return /^20[1-3][0-9][1-3]$/.test(s) || /^Học kỳ\s*\d+$/i.test(s) || /^HK\s*\d+$/i.test(s);
+  }
+
+  function formatSemesterLabel(s) {
+    const str = String(s || '').trim();
+    if (!str) return '';
+    if (/^20[1-3][0-9][1-3]$/.test(str)) return `HK ${str}`;
+    return str;
+  }
+
+  function buildDomSemesterMap() {
+    const map = new Map();
+    const cards = collectCourseCards();
+    for (const c of cards) {
+      if (c.name && isValidSemester(c.semesterLabel)) {
+        map.set(foldNameSimple(c.name), c.semesterLabel.trim());
+      }
+    }
+    return map;
+  }
+
+  function extractRawMeta(tabBlock) {
+    if (!tabBlock || !tabBlock.rawPacket || !window.PPDStats) return {};
+    const ex = window.PPDStats.extractPayload(tabBlock.rawPacket);
+    return (ex && ex.meta) || {};
   }
 
   function resolveCourseCode(maHP, lopTinChi, fallbackName) {
@@ -228,6 +275,110 @@
     const nm = String(fallbackName || '').trim();
     if (nm && !/^(lớp tín chỉ|toàn học phần|học phần|học kỳ)$/i.test(nm)) return nm;
     return '';
+  }
+
+  function resolveSemester(rawHk, lopTinChi, qldtRec, rawMeta, domSem) {
+    if (isValidSemester(rawHk)) return String(rawHk).trim();
+    const ltc = String(lopTinChi || '').trim();
+    if (ltc) {
+      const parts = ltc.split('-');
+      if (parts[1] && isValidSemester(parts[1])) return parts[1].trim();
+    }
+    if (qldtRec && isValidSemester(qldtRec.hocKyCode)) return String(qldtRec.hocKyCode).trim();
+    if (rawMeta && isValidSemester(rawMeta.hocKy)) return String(rawMeta.hocKy).trim();
+    if (isValidSemester(domSem)) return String(domSem).trim();
+    return '';
+  }
+
+  /**
+   * Auto-heal legacy crawled records whose hocKy was misparsed as "Học phần"
+   * or maHocPhan was misparsed as "Lớp tín chỉ", recovering exact codes & semesters
+   * from QLDT transcript, lopTinChi, rawPacket, or Tiến trình học tập DOM.
+   */
+  function repairAllCrawled() {
+    if (crawledMap.size === 0) return false;
+    const domSemMap = buildDomSemesterMap();
+    const rebuilt = new Map();
+    let changed = false;
+
+    for (const [oldKey, orig] of crawledMap.entries()) {
+      if (!orig) continue;
+      const r = { ...orig };
+      const rawMeta = extractRawMeta(r.diemHocPhan) || extractRawMeta(r.diemThi);
+      const validExistingCode = isValidCourseCode(r.maHocPhan) ? r.maHocPhan.trim().toUpperCase() : '';
+      const cleanName =
+        r.tenHocPhan && !/^(lớp tín chỉ|toàn học phần|học phần|học kỳ)$/i.test(r.tenHocPhan)
+          ? r.tenHocPhan.trim()
+          : '';
+
+      const q =
+        window.PPDQldt &&
+        window.PPDQldt.lookupCourse({
+          maHocPhan: validExistingCode || (isValidCourseCode(rawMeta.hocPhan) ? rawMeta.hocPhan : ''),
+          tenHocPhan: cleanName,
+          hocKy: isValidSemester(r.hocKy) ? r.hocKy : '',
+          lopTinChi: r.lopTinChi
+        });
+
+      const newCode =
+        resolveCourseCode(validExistingCode || (q && q.maHocPhan) || rawMeta.hocPhan, r.lopTinChi || (q && q.lopTinChiGuess), cleanName) ||
+        r.maHocPhan;
+      const domSem = cleanName ? domSemMap.get(foldNameSimple(cleanName)) : '';
+      const newHk = resolveSemester(r.hocKy, r.lopTinChi || (q && q.lopTinChiGuess), q, rawMeta, domSem);
+      const newLtc = r.lopTinChi || (q && q.lopTinChiGuess) || rawMeta.lopTinChi || '';
+
+      if (newCode && newCode !== r.maHocPhan) {
+        r.maHocPhan = newCode;
+        changed = true;
+      }
+      if (newHk !== (r.hocKy || '')) {
+        r.hocKy = newHk;
+        changed = true;
+      }
+      if (newLtc && newLtc !== (r.lopTinChi || '')) {
+        r.lopTinChi = newLtc;
+        changed = true;
+      }
+      if (q) {
+        if (!cleanName && q.tenHocPhan) {
+          r.tenHocPhan = q.tenHocPhan;
+          changed = true;
+        }
+        if ((r.diemTongKetCuaBan === null || r.diemTongKetCuaBan === undefined) && q.diemTK10 !== null) {
+          r.diemTongKetCuaBan = q.diemTK10;
+          changed = true;
+        }
+        if ((r.diemThiCuaBan === null || r.diemThiCuaBan === undefined) && q.diemThi !== null) {
+          r.diemThiCuaBan = q.diemThi;
+          changed = true;
+        }
+        if (!r.diemChu && q.diemChu) {
+          r.diemChu = q.diemChu;
+          changed = true;
+        }
+        if (!r.soTinChi && q.soTinChi) {
+          r.soTinChi = q.soTinChi;
+          changed = true;
+        }
+      }
+
+      const bogusKey = /^(lớp tín chỉ|toàn học phần|học phần|học kỳ)$/i.test(String(oldKey || '').trim());
+      const nextKey = bogusKey
+        ? r.lopTinChi || (isValidCourseCode(r.maHocPhan) ? r.maHocPhan : cleanName || oldKey)
+        : oldKey;
+      if (nextKey !== r.key) {
+        r.key = nextKey;
+        changed = true;
+      }
+      rebuilt.set(nextKey, r);
+    }
+
+    if (changed) {
+      crawledMap.clear();
+      for (const [k, v] of rebuilt.entries()) crawledMap.set(k, v);
+      persistCrawled();
+    }
+    return changed;
   }
 
   function extractBinsFromTabBlock(tabBlock, scopeKey) {
@@ -244,11 +395,12 @@
   /**
    * Build course distribution items for the Scholarship & Rank estimator
    * from crawled courses (preferred), live session store, or manually viewed S-Link history.
-   * Recovers valid course codes, rawPacket bins, and letter-grade GPA fallbacks.
+   * Recovers valid course codes, semesters, rawPacket bins, and letter-grade GPA fallbacks.
    */
   function collectDistributionItems() {
     const items = [];
     const seen = new Set();
+    const domSemMap = buildDomSemesterMap();
 
     const parseCredits = (raw, maHP, tenHP) => {
       if (typeof raw === 'number' && raw > 0) return raw;
@@ -269,17 +421,28 @@
       const toanBins = extractBinsFromTabBlock(tabBlock, 'toanHocPhan');
       if (!lopBins && !toanBins) continue;
 
-      const cleanCode = resolveCourseCode(r.maHocPhan, r.lopTinChi, r.tenHocPhan);
-      if (!cleanCode) continue;
+      const rawMeta = extractRawMeta(tabBlock);
+      const validMa = isValidCourseCode(r.maHocPhan) ? r.maHocPhan.trim().toUpperCase() : '';
+      const cleanName =
+        r.tenHocPhan && !/^(lớp tín chỉ|toàn học phần|học phần|học kỳ)$/i.test(r.tenHocPhan)
+          ? r.tenHocPhan.trim()
+          : '';
 
       const q =
         window.PPDQldt &&
         window.PPDQldt.lookupCourse({
-          maHocPhan: cleanCode,
-          tenHocPhan: r.tenHocPhan,
-          hocKy: r.hocKy,
+          maHocPhan: validMa || (isValidCourseCode(rawMeta.hocPhan) ? rawMeta.hocPhan : ''),
+          tenHocPhan: cleanName,
+          hocKy: isValidSemester(r.hocKy) ? r.hocKy : '',
           lopTinChi: r.lopTinChi
         });
+
+      const cleanCode = resolveCourseCode(
+        validMa || (q && q.maHocPhan) || rawMeta.hocPhan,
+        r.lopTinChi || (q && q.lopTinChiGuess),
+        cleanName
+      );
+      if (!cleanCode) continue;
 
       const diemChu = r.diemChu || (q && q.diemChu) || '';
       let my10 = r.diemTongKetCuaBan ?? tabBlock.myScore ?? (q && (q.diemTK10 ?? q.diemThi)) ?? r.diemThiCuaBan ?? null;
@@ -297,17 +460,19 @@
       }
       if (my10 === null && my4 === null) continue;
 
-      const hk = String(r.hocKy || (q && q.hocKyCode) || '').trim();
-      const key = `${hk}|${cleanCode}`;
+      const domSem = cleanName ? domSemMap.get(foldNameSimple(cleanName)) : '';
+      const hk = resolveSemester(r.hocKy, r.lopTinChi || (q && q.lopTinChiGuess), q, rawMeta, domSem);
+      const identity = isValidCourseCode(cleanCode) ? cleanCode : foldNameSimple(cleanName || cleanCode);
+      const key = `${hk || 'NOHK'}|${identity}`;
       if (seen.has(key)) continue;
       seen.add(key);
 
       items.push({
         maHocPhan: cleanCode,
-        tenHocPhan: (r.tenHocPhan && !/^(lớp tín chỉ|toàn học phần)$/i.test(r.tenHocPhan) ? r.tenHocPhan : (q && q.tenHocPhan)) || cleanCode,
+        tenHocPhan: cleanName || (q && q.tenHocPhan) || cleanCode,
         hocKy: hk,
         diemChu,
-        soTinChi: parseCredits(r.soTinChi, cleanCode, r.tenHocPhan),
+        soTinChi: parseCredits(r.soTinChi, cleanCode, cleanName),
         myScore10: my10,
         myGpa4: my4,
         isApproxScore,
@@ -323,17 +488,20 @@
         if (!rec) continue;
         const entry = (rec.diemHocPhan && rec.diemHocPhan.payload) ? rec.diemHocPhan : rec.diemThi;
         if (!entry || !entry.payload) continue;
-        const [hk = '', rawMaHP = '', ltc = ''] = String(ck).split('|');
+        const [rawHk = '', rawMaHP = '', ltc = ''] = String(ck).split('|');
         const cleanCode = resolveCourseCode(rawMaHP, ltc, '');
-        const key = `${hk}|${cleanCode}`;
-        if (!cleanCode || seen.has(key)) continue;
+        if (!cleanCode) continue;
+
+        const q = window.PPDQldt && window.PPDQldt.lookupCourse({ maHocPhan: cleanCode, hocKy: isValidSemester(rawHk) ? rawHk : '', lopTinChi: ltc });
+        const hk = resolveSemester(rawHk, ltc, q, entry.payload.meta, '');
+        const key = `${hk || 'NOHK'}|${cleanCode}`;
+        if (seen.has(key)) continue;
 
         const lopBins = entry.payload.lopTinChi?.hasData ? entry.payload.lopTinChi.bins : null;
         const toanBins = entry.payload.toanHocPhan?.hasData ? entry.payload.toanHocPhan.bins : null;
         if (!lopBins && !toanBins) continue;
 
         let my10 = entry.myScore ?? null;
-        const q = window.PPDQldt && window.PPDQldt.lookupCourse({ maHocPhan: cleanCode, hocKy: hk, lopTinChi: ltc });
         if (my10 === null && q) my10 = q.diemTK10 ?? q.diemThi ?? null;
         if (my10 === null) continue;
 
@@ -356,25 +524,27 @@
     if (window.PPDStats) {
       for (const h of historyCache) {
         if (!h || !h.raw || h.meta?.tab === 'diemThi') continue;
-        const cleanCode = resolveCourseCode(h.meta?.hocPhan, h.meta?.lopTinChi, '');
-        const hk = String(h.meta?.hocKy || '').trim();
-        const key = `${hk}|${cleanCode}`;
-        if (!cleanCode || seen.has(key)) continue;
-
         const ex = window.PPDStats.extractPayload(h.raw);
         if (!ex) continue;
+        const cleanCode = resolveCourseCode(h.meta?.hocPhan || ex.meta?.hocPhan, h.meta?.lopTinChi || ex.meta?.lopTinChi, '');
+        if (!cleanCode) continue;
+
+        const q =
+          window.PPDQldt &&
+          window.PPDQldt.lookupCourse({
+            maHocPhan: cleanCode,
+            hocKy: isValidSemester(h.meta?.hocKy) ? h.meta.hocKy : '',
+            lopTinChi: h.meta?.lopTinChi
+          });
+        const hk = resolveSemester(h.meta?.hocKy, h.meta?.lopTinChi, q, ex.meta, '');
+        const key = `${hk || 'NOHK'}|${cleanCode}`;
+        if (seen.has(key)) continue;
+
         const lopBins = ex.lopTinChi?.hasData ? ex.lopTinChi.bins : null;
         const toanBins = ex.toanHocPhan?.hasData ? ex.toanHocPhan.bins : null;
         if (!lopBins && !toanBins) continue;
 
         let my10 = h.meta?.myScore ?? null;
-        const q =
-          window.PPDQldt &&
-          window.PPDQldt.lookupCourse({
-            maHocPhan: cleanCode,
-            hocKy: hk,
-            lopTinChi: h.meta?.lopTinChi
-          });
         if (my10 === null && q) my10 = q.diemTK10 ?? q.diemThi ?? null;
         if (my10 === null) continue;
 
@@ -397,30 +567,7 @@
   }
 
   function enrichCrawledWithQldt() {
-    if (!window.PPDQldt || crawledMap.size === 0) return;
-    let updated = false;
-    for (const r of crawledMap.values()) {
-      const q = window.PPDQldt.lookupCourse({
-        maHocPhan: r.maHocPhan,
-        tenHocPhan: r.tenHocPhan,
-        hocKy: r.hocKy,
-        lopTinChi: r.lopTinChi
-      });
-      if (!q) continue;
-      if (r.diemTongKetCuaBan === null || r.diemTongKetCuaBan === undefined) {
-        r.diemTongKetCuaBan = q.diemTK10;
-        updated = true;
-      }
-      if (r.diemThiCuaBan === null || r.diemThiCuaBan === undefined) {
-        r.diemThiCuaBan = q.diemThi;
-        updated = true;
-      }
-      if (!r.diemChu && q.diemChu) {
-        r.diemChu = q.diemChu;
-        updated = true;
-      }
-    }
-    if (updated) persistCrawled();
+    repairAllCrawled();
   }
 
   async function startCrawl() {
@@ -613,12 +760,21 @@
 
         const hpSummary = summarizeTabBlock(hpPayload, hpMyScore);
         const thiSummary = summarizeTabBlock(thiPayload, thiMyScore);
-        const finalCode = resolveCourseCode(ctx1.hocPhan, ctx1.lopTinChi, '') || resolveCourseCode(maHocPhan, '', tenHocPhan);
-        const key = ctx1.lopTinChi || finalCode || tenHocPhan;
+        const finalCode =
+          resolveCourseCode(ctx1.hocPhan, ctx1.lopTinChi, '') ||
+          resolveCourseCode(maHocPhan, qldtRec?.lopTinChiGuess, tenHocPhan);
+        const finalHk = resolveSemester(
+          ctx1.hocKy,
+          ctx1.lopTinChi || qldtRec?.lopTinChiGuess,
+          qldtRec,
+          hpPayload?.meta || thiPayload?.meta,
+          card.semesterLabel
+        );
+        const key = ctx1.lopTinChi || (isValidCourseCode(finalCode) ? finalCode : tenHocPhan);
 
         crawledMap.set(key, {
           key,
-          hocKy: ctx1.hocKy || qldtRec?.hocKyCode || card.semesterLabel,
+          hocKy: finalHk,
           maHocPhan: finalCode || maHocPhan,
           tenHocPhan,
           lopTinChi: ctx1.lopTinChi || qldtRec?.lopTinChiGuess || '',
@@ -1745,8 +1901,13 @@
         ? rawDistItems.filter((x) => !window.PPDStats.isNonGpaCourse(x))
         : rawDistItems;
       const semesters = Array.from(
-        new Set(gpaDistItems.map((x) => x.hocKy).filter(Boolean))
-      ).sort((a, b) => b.localeCompare(a));
+        new Set(gpaDistItems.map((x) => x.hocKy).filter((s) => isValidSemester(s)))
+      ).sort((a, b) => {
+        const na = Number((a.match(/\d+/) || [0])[0]);
+        const nb = Number((b.match(/\d+/) || [0])[0]);
+        if (nb !== na) return nb - na;
+        return b.localeCompare(a);
+      });
 
       if (hbSemesterFilter !== 'ALL' && !semesters.includes(hbSemesterFilter)) {
         hbSemesterFilter = 'ALL';
@@ -1810,7 +1971,7 @@
               ${semesters
                 .map((s) => {
                   const cnt = gpaDistItems.filter((x) => x.hocKy === s).length;
-                  return `<option value="${esc(s)}" ${hbSemesterFilter === s ? 'selected' : ''}>HK ${esc(s)} (${cnt} môn)</option>`;
+                  return `<option value="${esc(s)}" ${hbSemesterFilter === s ? 'selected' : ''}>${esc(formatSemesterLabel(s))} (${cnt} môn)</option>`;
                 })
                 .join('')}
             </select>
@@ -1938,7 +2099,7 @@
           </div>
           <div class="p-body">${bodyHtml}</div>
           <div class="panel-foot">
-            <span>PTIT S-Link Phổ Điểm · v1.8.0</span>
+            <span>PTIT S-Link Phổ Điểm · v1.8.1</span>
             <span>by <span class="foot-sign">Hoàng Anh</span> · 100% cục bộ</span>
           </div>
         </div>
@@ -2156,8 +2317,14 @@
   });
 
   if (window.PPDQldt) {
-    window.PPDQldt.loadState(() => renderUI());
+    window.PPDQldt.loadState(() => {
+      repairAllCrawled();
+      renderUI();
+    });
   }
   loadCrawled();
-  setTimeout(renderUI, 800);
+  setTimeout(() => {
+    repairAllCrawled();
+    renderUI();
+  }, 800);
 })();

@@ -278,28 +278,44 @@
     // Search full .ant-modal-content (not just body) so header & score card are always included
     const modalRoot = modalEl.closest('.ant-modal-content') || modalEl;
     const inner = (modalRoot.innerText || modalRoot.textContent || '').replace(/\u00A0/g, ' ');
+    const headerZone = inner.split(/Điểm của bạn|Điểm thi|Điểm học phần/i)[0] || inner.slice(0, 260);
 
-    // Parse Học kỳ / Học phần / Lớp tín chỉ via regex first, then DOM walker, then parent modal
-    const hkMatch = inner.match(/Học kỳ\s*[:\-]?\s*([0-9]{4,6})\b/i);
-    const hpMatch = inner.match(/Học phần\s*[:\-]?\s*([A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*)\b/i);
+    // 1. Canonical PTIT Lớp tín chỉ token (e.g. TEL1447-20261-02 or BAS1225-20252-05)
+    // Works reliably even in 2-row tables where "Học kỳ | Học phần | Lớp tín chỉ" sit on row 1
+    // and "20261 | TEL1447 | TEL1447-20261-02" sit on row 2!
+    const ltcFullMatch = inner.match(/\b([A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*)-([0-9]{4,6})-([A-Z0-9]{1,6})\b/);
+    const hkMatch =
+      inner.match(/Học kỳ\s*[:\-]?\s*([0-9]{4,6})\b/i) ||
+      headerZone.match(/\b(20[1-3][0-9][1-3])\b/);
+    const hpMatch =
+      inner.match(/Học phần\s*[:\-]?\s*([A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*)\b/i) ||
+      headerZone.match(/\b([A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*)\b/);
     const ltcMatch = inner.match(/Lớp tín chỉ\s*[:\-]?\s*([A-Z0-9]+-[A-Z0-9]+-[A-Z0-9]+)\b/i);
 
-    const parentInfo = readParentResultInfo(hpMatch && hpMatch[1]);
+    const guessedHp = (ltcFullMatch && ltcFullMatch[1]) || (hpMatch && hpMatch[1]) || null;
+    const parentInfo = readParentResultInfo(guessedHp);
 
     const rawHkHeader = (readHeaderValue(modalRoot, 'Học kỳ') || '').trim();
     const rawHpHeader = (readHeaderValue(modalRoot, 'Học phần') || '').trim();
     const rawLtcHeader = (readHeaderValue(modalRoot, 'Lớp tín chỉ') || '').trim();
 
     const lopTinChi =
+      (ltcFullMatch && ltcFullMatch[0]) ||
       (ltcMatch && ltcMatch[1]) ||
       (rawLtcHeader.match(/^[A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*-[0-9]{4,6}-[A-Z0-9]+$/i)?.[0] || '');
 
     const ltcParts = lopTinChi ? lopTinChi.split('-') : [];
     const validHpHeader = /^[A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*$/i.test(rawHpHeader) ? rawHpHeader : '';
-    const validHkHeader = /^[0-9]{4,6}$/.test(rawHkHeader) ? rawHkHeader : '';
+    const validHkHeader = /^20[1-3][0-9][1-3]$/.test(rawHkHeader) ? rawHkHeader : '';
 
-    const hocKy = (hkMatch && hkMatch[1]) || validHkHeader || (ltcParts[1] && /^[0-9]{4,6}$/.test(ltcParts[1]) ? ltcParts[1] : '') || '';
+    const hocKy =
+      (ltcFullMatch && ltcFullMatch[2]) ||
+      (hkMatch && hkMatch[1]) ||
+      validHkHeader ||
+      (ltcParts[1] && /^20[1-3][0-9][1-3]$/.test(ltcParts[1]) ? ltcParts[1] : '') ||
+      '';
     const hocPhan =
+      (ltcFullMatch && ltcFullMatch[1]) ||
       (hpMatch && hpMatch[1]) ||
       validHpHeader ||
       (ltcParts[0] && /^[A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*$/i.test(ltcParts[0]) ? ltcParts[0] : '') ||
