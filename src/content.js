@@ -111,14 +111,23 @@
     return null;
   }
 
-  function findResultModal() {
+  function findResultModal(preferredHocPhan) {
     const bodies = Array.from(document.querySelectorAll('.ant-modal-body'));
+    // First look for visible "Kết quả học tập" modal
     for (let i = bodies.length - 1; i >= 0; i--) {
       const b = bodies[i];
       if (!isVisible(b)) continue;
       const mc = b.closest('.ant-modal-content');
       const title = mc && mc.querySelector('.ant-modal-title');
       if (title && (title.textContent || '').trim() === 'Kết quả học tập') {
+        return b;
+      }
+    }
+    // Fallback: search any mounted modal body matching Kết quả học tập or the current course code
+    for (let i = bodies.length - 1; i >= 0; i--) {
+      const b = bodies[i];
+      const txt = b.textContent || '';
+      if (txt.includes('Điểm hệ') && (!preferredHocPhan || txt.includes(preferredHocPhan))) {
         return b;
       }
     }
@@ -186,7 +195,7 @@
   /**
    * Read course info & student's exam/final scores from the parent "Kết quả học tập" modal
    */
-  function readParentResultInfo() {
+  function readParentResultInfo(preferredHocPhan) {
     const info = {
       tenHocPhan: null,
       maHocPhan: null,
@@ -195,7 +204,7 @@
       diemHocPhan: null,
       diemChu: null
     };
-    const b = findResultModal();
+    const b = findResultModal(preferredHocPhan);
     if (!b) return info;
 
     const parseByLabel = (re) => {
@@ -266,39 +275,63 @@
       }
     }
 
-    const inner = (modalEl.innerText || modalEl.textContent || '').replace(/\u00A0/g, ' ');
-    const parentInfo = readParentResultInfo();
+    // Search full .ant-modal-content (not just body) so header & score card are always included
+    const modalRoot = modalEl.closest('.ant-modal-content') || modalEl;
+    const inner = (modalRoot.innerText || modalRoot.textContent || '').replace(/\u00A0/g, ' ');
 
     // Parse Học kỳ / Học phần / Lớp tín chỉ via regex first, then DOM walker, then parent modal
     const hkMatch = inner.match(/Học kỳ\s*[:\-]?\s*([0-9]{4,6})\b/i);
     const hpMatch = inner.match(/Học phần\s*[:\-]?\s*([A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*)\b/i);
     const ltcMatch = inner.match(/Lớp tín chỉ\s*[:\-]?\s*([A-Z0-9]+-[A-Z0-9]+-[A-Z0-9]+)\b/i);
 
-    const hocKy = (hkMatch && hkMatch[1]) || readHeaderValue(modalEl, 'Học kỳ') || '';
-    const hocPhan =
-      (hpMatch && hpMatch[1]) ||
-      readHeaderValue(modalEl, 'Học phần') ||
-      parentInfo.maHocPhan ||
-      '';
+    const parentInfo = readParentResultInfo(hpMatch && hpMatch[1]);
+
+    const rawHkHeader = (readHeaderValue(modalRoot, 'Học kỳ') || '').trim();
+    const rawHpHeader = (readHeaderValue(modalRoot, 'Học phần') || '').trim();
+    const rawLtcHeader = (readHeaderValue(modalRoot, 'Lớp tín chỉ') || '').trim();
+
     const lopTinChi =
       (ltcMatch && ltcMatch[1]) ||
-      (readHeaderValue(modalEl, 'Lớp tín chỉ') || '').match(/^[A-Z0-9-]+$/i)?.[0] ||
+      (rawLtcHeader.match(/^[A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*-[0-9]{4,6}-[A-Z0-9]+$/i)?.[0] || '');
+
+    const ltcParts = lopTinChi ? lopTinChi.split('-') : [];
+    const validHpHeader = /^[A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*$/i.test(rawHpHeader) ? rawHpHeader : '';
+    const validHkHeader = /^[0-9]{4,6}$/.test(rawHkHeader) ? rawHkHeader : '';
+
+    const hocKy = (hkMatch && hkMatch[1]) || validHkHeader || (ltcParts[1] && /^[0-9]{4,6}$/.test(ltcParts[1]) ? ltcParts[1] : '') || '';
+    const hocPhan =
+      (hpMatch && hpMatch[1]) ||
+      validHpHeader ||
+      (ltcParts[0] && /^[A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*$/i.test(ltcParts[0]) ? ltcParts[0] : '') ||
+      parentInfo.maHocPhan ||
       '';
 
-    // Parse "Điểm của bạn" — Layer 1: Modal 2 innerText regex
+    // Parse "Điểm của bạn" — Layer 1: Flexible innerText regex (supports commas like 6,3 and nested labels)
     let myScore = null;
-    const myMatch = inner.match(/Điểm của bạn\s*[:\-]?\s*(10(?:[.,]0+)?|[0-9](?:[.,]\d+)?)\b/i);
+    const myMatch = inner.match(/Điểm của bạn[^\d]{0,35}?(10(?:[.,]0+)?|[0-9](?:[.,]\d+)?)(?!\d)/i);
     if (myMatch) {
       const n = Number(myMatch[1].replace(',', '.'));
       if (Number.isFinite(n) && n >= 0 && n <= 10) myScore = n;
     }
 
-    // Layer 2: Parent "Kết quả học tập" modal
+    // Layer 2: DOM sibling walker around "Điểm của bạn"
+    if (myScore === null) {
+      const rawVal = readHeaderValue(modalRoot, 'Điểm của bạn');
+      if (rawVal) {
+        const m = rawVal.replace(',', '.').match(/\b(10(?:\.0+)?|[0-9](?:\.\d+)?)\b/);
+        if (m) {
+          const n = Number(m[1]);
+          if (Number.isFinite(n) && n >= 0 && n <= 10) myScore = n;
+        }
+      }
+    }
+
+    // Layer 3: Parent "Kết quả học tập" modal
     if (myScore === null) {
       myScore = activeTab === 'diemThi' ? parentInfo.diemThi : parentInfo.diemHocPhan;
     }
 
-    // Layer 3: Imported QLDT transcript
+    // Layer 4: Imported QLDT transcript
     const qldtRec =
       window.PPDQldt &&
       window.PPDQldt.lookupCourse({
@@ -314,6 +347,13 @@
 
     const rawKey = [hocKy, hocPhan, lopTinChi].join('|');
     const courseKey = rawKey !== '||' ? rawKey : '__active__';
+
+    // Layer 5: Previously entered manual score or cached score for this course+tab
+    if (myScore === null) {
+      const existingRec = courseStore.get(courseKey);
+      const cachedScore = existingRec && existingRec[activeTab] && existingRec[activeTab].myScore;
+      if (cachedScore !== null && cachedScore !== undefined) myScore = cachedScore;
+    }
 
     return {
       activeTab,
@@ -471,6 +511,9 @@
     }
 
     scheduleSync();
+    // Catch async React text updates (e.g. "Điểm của bạn" rendering a beat after API response)
+    setTimeout(() => syncUI(false), 300);
+    setTimeout(() => syncUI(false), 800);
   }
 
   function consumeUnboundPacketsForContext(ctx) {
@@ -631,6 +674,11 @@
         allowTabSwitch: false,
         tabDatasets: courseRec,
         myScore: ctx.myScore,
+        onManualScore: (val) => {
+          const rec = getOrCreateCourseRecord(ctx.courseKey);
+          if (rec[ctx.activeTab]) rec[ctx.activeTab].myScore = val;
+          syncUI(true);
+        },
         meta: {
           hocKy: ctx.hocKy || payload.meta?.hocKy,
           hocPhan: ctx.hocPhan || payload.meta?.hocPhan,
@@ -675,6 +723,7 @@
   observer.observe(document.body || document.documentElement, {
     childList: true,
     subtree: true,
+    characterData: true,
     attributes: true,
     attributeFilter: ['class', 'aria-selected', 'aria-checked', 'style']
   });

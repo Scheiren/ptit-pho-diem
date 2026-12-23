@@ -205,6 +205,30 @@
 
     const bracketsRaw = srvBracketSum === total && total > 0 ? srvBrackets : calcBrackets;
 
+    // Split all 9 official PTIT letter grades separately from danhSachDiem
+    const letterDefs = [
+      { key: 'A+', label: 'Xuất sắc', range: '≥9', letter: 'A+', color: '#eab308' },
+      { key: 'A', label: 'Giỏi', range: '8.5', letter: 'A', color: '#10b981' },
+      { key: 'B+', label: 'Khá giỏi', range: '8.0', letter: 'B+', color: '#2563eb' },
+      { key: 'B', label: 'Khá', range: '7–7.5', letter: 'B', color: '#06b6d4' },
+      { key: 'C+', label: 'TB khá', range: '6.5', letter: 'C+', color: '#8b5cf6' },
+      { key: 'C', label: 'Trung bình', range: '5.5–6', letter: 'C', color: '#f97316' },
+      { key: 'D+', label: 'TB yếu', range: '5.0', letter: 'D+', color: '#c2410c' },
+      { key: 'D', label: 'Yếu', range: '4–4.5', letter: 'D', color: '#ef4444' },
+      { key: 'F', label: 'Không đạt', range: '<4', letter: 'F', color: '#991b1b' }
+    ];
+    const letterCounts = {};
+    for (const d of letterDefs) letterCounts[d.key] = 0;
+    for (const b of bins) {
+      if (letterCounts[b.letter] !== undefined) letterCounts[b.letter] += b.soLuong;
+    }
+    const letterTotal = sumFromBins > 0 ? sumFromBins : total;
+    const letterBrackets = letterDefs.map((d) => ({
+      ...d,
+      count: letterCounts[d.key],
+      pct: letterTotal > 0 ? round((letterCounts[d.key] / letterTotal) * 100, 1) : 0
+    }));
+
     const brackets = [
       {
         key: 'tu8p5',
@@ -222,7 +246,7 @@
         letter: 'B / B+',
         count: bracketsRaw.tu7DenDuoi8p5,
         pct: total > 0 ? round((bracketsRaw.tu7DenDuoi8p5 / total) * 100, 1) : 0,
-        color: '#3b82f6'
+        color: '#2563eb'
       },
       {
         key: 'tu5p5DenDuoi7',
@@ -231,7 +255,7 @@
         letter: 'C / C+',
         count: bracketsRaw.tu5p5DenDuoi7,
         pct: total > 0 ? round((bracketsRaw.tu5p5DenDuoi7 / total) * 100, 1) : 0,
-        color: '#f59e0b'
+        color: '#f97316'
       },
       {
         key: 'tu4DenDuoi5p5',
@@ -240,7 +264,7 @@
         letter: 'D / D+',
         count: bracketsRaw.tu4DenDuoi5p5,
         pct: total > 0 ? round((bracketsRaw.tu4DenDuoi5p5 / total) * 100, 1) : 0,
-        color: '#f97316'
+        color: '#ef4444'
       },
       {
         key: 'duoi4',
@@ -249,7 +273,7 @@
         letter: 'F',
         count: bracketsRaw.duoi4,
         pct: total > 0 ? round((bracketsRaw.duoi4 / total) * 100, 1) : 0,
-        color: '#ef4444'
+        color: '#991b1b'
       }
     ];
 
@@ -284,6 +308,8 @@
       iqr: round(calcQ3 - calcQ1, 2),
       brackets,
       bracketsMap: bracketsRaw,
+      letterBrackets,
+      letterCounts,
       passCount,
       passRate,
       failCount,
@@ -401,8 +427,10 @@
           if (!meta.lopTinChi && /^(ma)?loptinchi$/.test(kl)) meta.lopTinChi = String(v);
           if (
             meta.myScore === null &&
-            /^(diemcuaban|diemsinhvien|diemsv|diemtongket|diemhe10)$/.test(kl) &&
-            toNum(v) !== null
+            /^(diemcuaban|diemsinhvien|diemsv|diemtongket|diemhe10|diemhocphan|diemthi|diemcuauser|myscore|userscore|studentscore)$/.test(kl) &&
+            toNum(v) !== null &&
+            toNum(v) >= 0 &&
+            toNum(v) <= 10
           ) {
             meta.myScore = toNum(v);
           }
@@ -531,6 +559,83 @@
   /**
    * PTIT standard 10-point -> 4.0 GPA scale conversion
    */
+  function foldVi(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /**
+   * PTIT non-GPA courses:
+   * - Soft-skill courses (Kỹ năng thuyết trình, Kỹ năng làm việc nhóm, Kỹ năng đổi mới sáng tạo, SKD/KNM...)
+   * - Physical Education (Giáo dục thể chất, BAS1106..BAS1111, GDTC)
+   * - National Defense Education (Giáo dục quốc phòng, BAS1105, GDQP)
+   * - Pass/Exempt/Incomplete grades (P, X, W, I, M, R)
+   */
+  function isNonGpaCourse(course) {
+    if (!course) return false;
+    const grade = String(course.diemChu || '').trim().toUpperCase();
+    if (grade && /^(P|X|W|I|M|R)$/.test(grade)) return true;
+
+    const code = String(course.maHocPhan || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code) {
+      if (/^(SKD|KNM|GDTC|GDQP)\d*/.test(code)) return true;
+      if (/^BAS110[5-9]$/.test(code) || /^BAS111[01]$/.test(code)) return true;
+    }
+
+    const name = foldVi(course.tenHocPhan || course.name || '');
+    if (name) {
+      if (/^k[iy]\s*nang\b/.test(name)) return true;
+      if (/\bk[iy]\s*nang\s*(mem|thuyet\s*trinh|lam\s*viec\s*nhom|doi\s*moi|sang\s*tao|giao\s*tiep|tao\s*lap|khoi\s*nghiep|hoc\s*tap|nghe\s*nghiep|tu\s*duy|quan\s*ly|so)\b/.test(name)) {
+        return true;
+      }
+      if (/giao\s*duc\s*(the\s*chat|quoc\s*phong)/.test(name)) return true;
+      if (/quoc\s*phong\s*(va\s*)?an\s*ninh/.test(name)) return true;
+      if (/\bthe\s*chat\s*\d/.test(name)) return true;
+    }
+
+    return false;
+  }
+
+  const LETTER_TO_GPA4 = {
+    'A+': 4.0,
+    A: 3.7,
+    'B+': 3.5,
+    B: 3.0,
+    'C+': 2.5,
+    C: 2.0,
+    'D+': 1.5,
+    D: 1.0,
+    F: 0.0
+  };
+
+  const LETTER_TO_APPROX_10 = {
+    'A+': 9.5,
+    A: 8.7,
+    'B+': 8.2,
+    B: 7.5,
+    'C+': 6.7,
+    C: 6.0,
+    'D+': 5.2,
+    D: 4.5,
+    F: 2.5
+  };
+
+  function letterToGpa4(letter) {
+    const k = String(letter || '').trim().toUpperCase();
+    return LETTER_TO_GPA4[k] !== undefined ? LETTER_TO_GPA4[k] : null;
+  }
+
+  function letterToApproxScore10(letter) {
+    const k = String(letter || '').trim().toUpperCase();
+    return LETTER_TO_APPROX_10[k] !== undefined ? LETTER_TO_APPROX_10[k] : null;
+  }
+
   function scoreToGpa4(score) {
     const s = toNum(score, -1);
     if (s < 0) return null;
@@ -616,6 +721,21 @@
     }
     const sd = Math.sqrt(varSum / total);
 
+    // Compute empirical discrete 4.0 quantiles for single-course accuracy
+    const empQuantile4 = (q) => {
+      const target = Math.max(1, Math.ceil(q * total));
+      let acc = 0;
+      const sorted = bins.slice().sort((a, b) => toNum(a.diem, 0) - toNum(b.diem, 0));
+      for (const b of sorted) {
+        const sl = Math.max(0, Math.round(toNum(b.soLuong, 0)));
+        const g4 = scoreToGpa4(b.diem);
+        if (sl <= 0 || g4 === null) continue;
+        acc += sl;
+        if (acc >= target) return g4;
+      }
+      return 4.0;
+    };
+
     let higherCount = 0;
     let equalCount = 0;
     if (myScore10 !== null && myScore10 !== undefined) {
@@ -646,11 +766,25 @@
         myG4,
         higherCount,
         equalCount,
-        higherPct: round((higherCount / total) * 100, 1)
+        higherPct: round((higherCount / total) * 100, 1),
+        empQ95: empQuantile4(0.95),
+        empQ92: empQuantile4(0.92),
+        empQ90: empQuantile4(0.9)
       };
     }
 
-    return { total, mean, sd, myG4: null, higherCount: 0, equalCount: 0, higherPct: 0 };
+    return {
+      total,
+      mean,
+      sd,
+      myG4: null,
+      higherCount: 0,
+      equalCount: 0,
+      higherPct: 0,
+      empQ95: empQuantile4(0.95),
+      empQ92: empQuantile4(0.92),
+      empQ90: empQuantile4(0.9)
+    };
   }
 
   /**
@@ -679,23 +813,39 @@
       return round(Math.max(0, Math.min(4.0, val)), 2);
     };
 
-    // If only 1 course is included, blend empirical survival with truncated normal for smooth rank
+    // For a single course, use empirical standing & blend empirical discrete cutoffs with smooth model
     let probHigher = 1 - cdfTrunc(myGpa4);
+    let cutoff5 = invTrunc(0.95);
+    let cutoff8 = invTrunc(0.92);
+    let cutoff10 = invTrunc(0.90);
+    let cutoffTarget = invTrunc(1 - pctTarget / 100);
+
     if (singleCourseMoments && singleCourseMoments.total > 0) {
-      const empHigher = singleCourseMoments.higherCount / singleCourseMoments.total;
-      probHigher = empHigher;
+      probHigher = singleCourseMoments.higherCount / singleCourseMoments.total;
+      if (singleCourseMoments.empQ95 !== undefined) {
+        cutoff5 = round(Math.min(4.0, (cutoff5 + singleCourseMoments.empQ95) / 2), 2);
+        cutoff8 = round(Math.min(cutoff5, (cutoff8 + singleCourseMoments.empQ92) / 2), 2);
+        cutoff10 = round(Math.min(cutoff8, (cutoff10 + singleCourseMoments.empQ90) / 2), 2);
+        const empTarget =
+          pctTarget <= 5
+            ? singleCourseMoments.empQ95
+            : pctTarget <= 8
+            ? singleCourseMoments.empQ92
+            : singleCourseMoments.empQ90;
+        cutoffTarget = round(Math.min(4.0, (cutoffTarget + empTarget) / 2), 2);
+      }
     }
     if (myGpa4 >= 4.0) probHigher = 0;
+
+    // Guarantee monotonic cutoffs
+    cutoff8 = Math.min(cutoff5, cutoff8);
+    cutoff10 = Math.min(cutoff8, cutoff10);
 
     const estHigher = Math.max(0, Math.min(N - 1, Math.round(probHigher * (N - 1))));
     const estRank = estHigher + 1;
     const estTopPct = round((estRank / N) * 100, 1);
 
-    const cutoff5 = invTrunc(0.95);
-    const cutoff8 = invTrunc(0.92);
-    const cutoff10 = invTrunc(0.90);
-    const cutoffTarget = invTrunc(1 - pctTarget / 100);
-    const deltaToTarget = round(cutoffTarget - myGpa4, 2);
+    const deltaToTarget = round(Math.max(0, cutoffTarget - myGpa4), 2);
     const seatsTarget = Math.max(1, Math.round((N * pctTarget) / 100));
 
     let tier = 'outside';
@@ -725,6 +875,7 @@
   /**
    * Estimate how many peers rank higher in both the administrative class (e.g. 50 SV)
    * and the full major/cohort (e.g. 300 SV), plus required GPA cutoffs for scholarships.
+   * Excludes PTIT non-GPA courses (soft skills, GDTC, GDQP).
    * Uses anonymous aggregate grade distributions only (inter-course correlation rho = 0.50).
    */
   function estimateScholarshipRank(courseItems, options = {}) {
@@ -734,13 +885,21 @@
     const majorTopPct = toNum(options.majorTopPct, 10);
 
     const valid = [];
+    const excludedCourses = [];
     const schoolTotals = [];
 
     for (const item of courseItems || []) {
-      const my10 = toNum(item.myScore10);
-      if (my10 === null) continue;
-      const my4 = scoreToGpa4(my10);
-      if (my4 === null) continue;
+      if (isNonGpaCourse(item)) {
+        excludedCourses.push(item.tenHocPhan || item.maHocPhan || 'Môn không tính GPA');
+        continue;
+      }
+
+      let my10 = toNum(item.myScore10);
+      let my4 = item.myGpa4 !== undefined && item.myGpa4 !== null ? toNum(item.myGpa4) : null;
+      if (my4 === null && item.diemChu) my4 = letterToGpa4(item.diemChu);
+      if (my10 === null && item.diemChu) my10 = letterToApproxScore10(item.diemChu);
+      if (my4 === null && my10 !== null) my4 = scoreToGpa4(my10);
+      if (my10 === null || my4 === null) continue;
 
       const tc = Math.max(1, toNum(item.soTinChi, 3));
       const lopM = computeGpa4Moments(item.lopBins, my10);
@@ -756,6 +915,7 @@
         soTinChi: tc,
         myScore10: round(my10, 2),
         myGpa4: my4,
+        isApproxScore: Boolean(item.isApproxScore),
         lopM: lopM || toanM,
         toanM: toanM || lopM
       });
@@ -763,12 +923,17 @@
 
     if (!valid.length) return null;
 
-    // Auto-estimate major/cohort size from median toanHocPhan total if not overridden
+    // Smart major/cohort size estimate:
+    // Specialized courses usually have 60–700 SV (true major/cohort size).
+    // University-wide general courses (1,500–4,500 SV) represent ALL majors, so default to 300 SV (~6 classes).
     let autoMajorSize = 300;
-    if (schoolTotals.length) {
-      const sortedTotals = schoolTotals.slice().sort((a, b) => a - b);
-      const medTotal = sortedTotals[Math.floor(sortedTotals.length / 2)];
-      autoMajorSize = Math.max(classSize, Math.min(2000, medTotal));
+    const majorSizedTotals = schoolTotals.filter((t) => t >= classSize && t <= 700);
+    if (majorSizedTotals.length) {
+      const sortedTotals = majorSizedTotals.slice().sort((a, b) => a - b);
+      autoMajorSize = sortedTotals[Math.floor(sortedTotals.length / 2)];
+    } else if (schoolTotals.length) {
+      const minTotal = Math.min(...schoolTotals);
+      autoMajorSize = minTotal <= 700 ? Math.max(classSize, minTotal) : 300;
     }
     const majorSize =
       options.majorSize !== null && options.majorSize !== undefined && toNum(options.majorSize) > 0
@@ -856,6 +1021,9 @@
 
     return {
       courseCount: valid.length,
+      excludedCount: excludedCourses.length,
+      excludedCourses,
+      isLowSample: valid.length < 3,
       totalCredits: lopAgg.totalCredits,
       myGpa4: lopAgg.myGpa4,
       myGpa10: lopAgg.myGpa10,
@@ -870,6 +1038,9 @@
   const api = {
     DEFAULT_SCORES,
     isStatsBlock,
+    isNonGpaCourse,
+    letterToGpa4,
+    letterToApproxScore10,
     scoreToLetter,
     scoreToGpa4,
     scoreToBandKey,

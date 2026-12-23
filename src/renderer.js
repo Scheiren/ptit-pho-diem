@@ -1,27 +1,32 @@
 /**
  * PTIT S-Link Phổ Điểm - Interactive SVG Chart & Statistics Renderer
- * Data-Dense Dashboard design system with SVG vector icons, WCAG AA/AAA contrast,
- * tabular typography, and integrated IQR box-and-whisker visualization.
+ * Data-Dense Dashboard design system with 9 distinct PTIT letter grade colors
+ * (Gold A+, Emerald A, Royal Blue B+, Cyan B, Violet C+, Orange C, Rust D+, Coral D, Dark Red F),
+ * integrated IQR box-and-whisker strip, auto dark-mode adaptation, and WCAG AA/AAA focus.
  */
 (function (root) {
   'use strict';
 
-  const BAND_COLORS = {
-    tu8p5: '#059669',
-    tu7DenDuoi8p5: '#2563eb',
-    tu5p5DenDuoi7: '#d97706',
-    tu4DenDuoi5p5: '#ea580c',
-    duoi4: '#dc2626'
+  const LETTER_COLORS = {
+    'A+': '#eab308',
+    A: '#10b981',
+    'B+': '#2563eb',
+    B: '#06b6d4',
+    'C+': '#8b5cf6',
+    C: '#f97316',
+    'D+': '#c2410c',
+    D: '#ef4444',
+    F: '#991b1b'
   };
 
   const ICONS = {
-    star: '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>',
     download: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
     copy: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     check: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
     sigma: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 7V4H6l6 8-6 8h12v-3"/></svg>',
     chart: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
-    award: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>'
+    award: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>',
+    plus: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>'
   };
 
   function esc(str) {
@@ -55,9 +60,26 @@
     return `${sign}${fmt(val, 2)}${suffix}`;
   }
 
+  function detectDarkContext(el) {
+    try {
+      let cur = el;
+      for (let i = 0; i < 6 && cur; i++) {
+        const bg = window.getComputedStyle(cur).backgroundColor;
+        const m = bg && bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+        if (m && (m[4] === undefined || Number(m[4]) > 0.35)) {
+          const lum = (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) / 255;
+          return lum < 0.45;
+        }
+        cur = cur.parentElement;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   const STYLES = `
     :host {
       --ppd-bg: #ffffff;
+      --ppd-chart-bg: #fafcff;
       --ppd-surface: #f8fafc;
       --ppd-surface-hover: #f1f5f9;
       --ppd-border: #e2e8f0;
@@ -66,15 +88,13 @@
       --ppd-text-secondary: #475569;
       --ppd-text-muted: #64748b;
       --ppd-brand: #be123c;
-      --ppd-brand-hover: #9f1239;
       --ppd-brand-soft: #fff1f2;
       --ppd-brand-border: #fecdd3;
       --ppd-blue: #1d4ed8;
       --ppd-blue-soft: #eff6ff;
       --ppd-blue-border: #bfdbfe;
       --ppd-emerald: #047857;
-      --ppd-emerald-soft: #ecfdf5;
-      --ppd-violet: #6d28d9;
+      --ppd-active-col: #fffafb;
       --ppd-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       --ppd-font-mono: ui-monospace, "Cascadia Code", "Fira Code", Menlo, Consolas, monospace;
       --ppd-radius-sm: 6px;
@@ -89,8 +109,27 @@
       box-sizing: border-box;
       -webkit-font-smoothing: antialiased;
     }
+    :host(.ppd-dark) {
+      --ppd-bg: #111827;
+      --ppd-chart-bg: #0f172a;
+      --ppd-surface: #1e293b;
+      --ppd-surface-hover: #273449;
+      --ppd-border: #334155;
+      --ppd-border-subtle: #1e293b;
+      --ppd-text: #f1f5f9;
+      --ppd-text-secondary: #cbd5e1;
+      --ppd-text-muted: #94a3b8;
+      --ppd-brand: #fb7185;
+      --ppd-brand-soft: rgba(225, 29, 72, 0.16);
+      --ppd-brand-border: rgba(251, 113, 133, 0.35);
+      --ppd-blue: #60a5fa;
+      --ppd-blue-soft: rgba(59, 130, 246, 0.16);
+      --ppd-blue-border: rgba(96, 165, 250, 0.35);
+      --ppd-emerald: #34d399;
+      --ppd-active-col: rgba(225, 29, 72, 0.08);
+    }
     *, *::before, *::after { box-sizing: border-box; }
-    button:focus-visible {
+    button:focus-visible, input:focus-visible {
       outline: 2px solid var(--ppd-brand);
       outline-offset: 2px;
     }
@@ -108,7 +147,7 @@
       border-radius: var(--ppd-radius-lg);
       padding: 13px 15px 14px;
       margin-top: 8px;
-      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
     }
 
     /* Toolbar */
@@ -172,7 +211,7 @@
       background: var(--ppd-bg);
       color: var(--ppd-brand);
       font-weight: 600;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
     }
     .ppd-chip-btn {
       display: inline-flex;
@@ -190,7 +229,7 @@
       font-family: inherit;
     }
     .ppd-chip-btn:hover {
-      border-color: #cbd5e1;
+      border-color: #94a3b8;
       background: var(--ppd-surface);
       color: var(--ppd-text);
     }
@@ -200,11 +239,34 @@
       color: var(--ppd-blue);
       font-weight: 600;
     }
+    .ppd-chip-btn.brand-chip {
+      border-color: var(--ppd-brand-border);
+      background: var(--ppd-brand-soft);
+      color: var(--ppd-brand);
+      font-weight: 600;
+    }
+    .ppd-quick-score {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .ppd-quick-inp {
+      width: 58px;
+      border: 1px solid var(--ppd-brand-border);
+      background: var(--ppd-bg);
+      color: var(--ppd-text);
+      border-radius: var(--ppd-radius-sm);
+      padding: 3px 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-family: var(--ppd-font-mono);
+      text-align: center;
+    }
 
     /* Chart Container */
     .ppd-chart-box {
       position: relative;
-      background: linear-gradient(180deg, #fafcff 0%, #ffffff 100%);
+      background: var(--ppd-chart-bg);
       border: 1px solid var(--ppd-border);
       border-radius: var(--ppd-radius-md);
       padding: 8px 8px 6px;
@@ -229,18 +291,15 @@
       color: #f8fafc;
       padding: 9px 11px;
       border-radius: var(--ppd-radius-md);
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       font-size: 11.5px;
       min-width: 185px;
-      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.28);
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.3);
       opacity: 0;
       transform: translateY(3px);
       transition: opacity 120ms ease, transform 120ms ease;
     }
-    .ppd-tooltip.visible {
-      opacity: 1;
-      transform: translateY(0);
-    }
+    .ppd-tooltip.visible { opacity: 1; transform: translateY(0); }
     .ppd-tt-head {
       display: flex;
       justify-content: space-between;
@@ -266,44 +325,23 @@
       color: #cbd5e1;
       font-variant-numeric: tabular-nums;
     }
-    .ppd-tt-row strong {
-      color: #ffffff;
-      font-weight: 600;
-      font-family: var(--ppd-font-mono);
-    }
-    .ppd-tt-divider {
-      border-top: 1px dashed rgba(255, 255, 255, 0.18);
-      margin: 5px 0;
-    }
+    .ppd-tt-row strong { color: #ffffff; font-weight: 600; font-family: var(--ppd-font-mono); }
+    .ppd-tt-divider { border-top: 1px dashed rgba(255, 255, 255, 0.18); margin: 5px 0; }
     .ppd-legend-row {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: center;
-      gap: 12px;
+      gap: 10px;
       margin-top: 5px;
       padding-top: 5px;
       border-top: 1px solid var(--ppd-border-subtle);
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--ppd-text-secondary);
     }
-    .ppd-legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    }
-    .ppd-legend-swatch {
-      width: 9px;
-      height: 9px;
-      border-radius: 2.5px;
-      display: inline-block;
-    }
-    .ppd-legend-line {
-      width: 13px;
-      height: 0;
-      border-top: 2px dashed var(--ppd-blue);
-      display: inline-block;
-    }
+    .ppd-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+    .ppd-legend-swatch { width: 9px; height: 9px; border-radius: 2.5px; display: inline-block; }
+    .ppd-legend-line { width: 13px; height: 0; border-top: 2px dashed var(--ppd-blue); display: inline-block; }
 
     /* Student Standing Strip */
     .ppd-my-strip {
@@ -314,21 +352,15 @@
       gap: 8px;
       background: linear-gradient(90deg, var(--ppd-brand-soft) 0%, var(--ppd-bg) 72%);
       border: 1px solid var(--ppd-brand-border);
-      border-left: 3.5px solid var(--ppd-brand);
+      border-left: 3.5px solid #e11d48;
       border-radius: var(--ppd-radius-md);
       padding: 7px 11px;
       margin-bottom: 10px;
       font-size: 12px;
     }
-    .ppd-my-left {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-weight: 700;
-      color: var(--ppd-brand);
-    }
+    .ppd-my-left { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--ppd-brand); }
     .ppd-my-score-pill {
-      background: var(--ppd-brand);
+      background: #be123c;
       color: #ffffff;
       padding: 1px 8px;
       border-radius: 999px;
@@ -346,21 +378,17 @@
     }
     .ppd-my-metrics b { color: var(--ppd-text); font-weight: 600; }
     .ppd-my-metrics .pos { color: var(--ppd-emerald); font-weight: 700; font-family: var(--ppd-font-mono); }
-    .ppd-my-metrics .neg { color: #dc2626; font-weight: 700; font-family: var(--ppd-font-mono); }
+    .ppd-my-metrics .neg { color: #f87171; font-weight: 700; font-family: var(--ppd-font-mono); }
 
-    /* Data-Dense KPI Grid */
+    /* KPI Grid */
     .ppd-kpi-grid {
       display: grid;
       grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 7px;
       margin-bottom: 10px;
     }
-    @media (max-width: 720px) {
-      .ppd-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    }
-    @media (max-width: 460px) {
-      .ppd-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
+    @media (max-width: 720px) { .ppd-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 460px) { .ppd-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .ppd-kpi {
       background: var(--ppd-surface);
       border: 1px solid var(--ppd-border);
@@ -368,18 +396,8 @@
       padding: 7px 9px;
       transition: border-color var(--ppd-ease), background var(--ppd-ease);
     }
-    .ppd-kpi:hover {
-      border-color: #cbd5e1;
-      background: var(--ppd-bg);
-    }
-    .ppd-kpi-label {
-      font-size: 10.5px;
-      font-weight: 500;
-      color: var(--ppd-text-muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    .ppd-kpi:hover { border-color: #94a3b8; }
+    .ppd-kpi-label { font-size: 10.5px; font-weight: 500; color: var(--ppd-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ppd-kpi-val {
       font-size: 16px;
       font-weight: 700;
@@ -392,25 +410,11 @@
       gap: 5px;
       margin-top: 2px;
     }
-    .ppd-kpi-sub {
-      font-size: 10.5px;
-      color: var(--ppd-text-secondary);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      font-variant-numeric: tabular-nums;
-      margin-top: 1px;
-    }
-    .ppd-delta {
-      font-size: 10.5px;
-      font-weight: 600;
-      padding: 1px 5px;
-      border-radius: 4px;
-      font-family: var(--ppd-font-mono);
-    }
-    .ppd-delta.up { color: var(--ppd-emerald); background: #d1fae5; }
+    .ppd-kpi-sub { font-size: 10.5px; color: var(--ppd-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; margin-top: 1px; }
+    .ppd-delta { font-size: 10.5px; font-weight: 600; padding: 1px 5px; border-radius: 4px; font-family: var(--ppd-font-mono); }
+    .ppd-delta.up { color: #047857; background: #d1fae5; }
     .ppd-delta.down { color: #b91c1c; background: #fee2e2; }
-    .ppd-delta.flat { color: var(--ppd-text-secondary); background: #e2e8f0; }
+    .ppd-delta.flat { color: #475569; background: #e2e8f0; }
 
     /* Attendance strip */
     .ppd-attend {
@@ -428,7 +432,7 @@
     }
     .ppd-attend strong { color: var(--ppd-text); font-family: var(--ppd-font-mono); }
 
-    /* Grade Brackets */
+    /* 9-Grade Individual Letter Breakdown */
     .ppd-brackets-box { margin-bottom: 10px; }
     .ppd-stacked-bar {
       display: flex;
@@ -436,7 +440,7 @@
       border-radius: 999px;
       overflow: hidden;
       background: var(--ppd-surface-hover);
-      margin-bottom: 6px;
+      margin-bottom: 7px;
       gap: 1px;
     }
     .ppd-stacked-seg {
@@ -444,36 +448,57 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 9.5px;
+      font-size: 9px;
       font-weight: 700;
       color: #ffffff;
       font-family: var(--ppd-font-mono);
       white-space: nowrap;
       overflow: hidden;
     }
-    .ppd-brackets-pills {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .ppd-bpill {
-      flex: 1 1 118px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+    .ppd-letters-grid {
+      display: grid;
+      grid-template-columns: repeat(9, minmax(0, 1fr));
       gap: 5px;
+    }
+    @media (max-width: 760px) { .ppd-letters-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+    @media (max-width: 480px) { .ppd-letters-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .ppd-lpill {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
       border: 1px solid var(--ppd-border);
-      border-left: 3px solid #cbd5e1;
+      border-top: 3px solid #cbd5e1;
       border-radius: var(--ppd-radius-sm);
-      padding: 4.5px 8px;
+      padding: 4px 6px;
       background: var(--ppd-bg);
-      font-size: 11px;
       font-variant-numeric: tabular-nums;
     }
-    .ppd-bpill-left { color: var(--ppd-text-secondary); white-space: nowrap; }
-    .ppd-bpill-left b { color: var(--ppd-text); font-family: var(--ppd-font-mono); }
-    .ppd-bpill-right { font-weight: 700; color: var(--ppd-text); white-space: nowrap; font-family: var(--ppd-font-mono); }
-    .ppd-bpill-right span { font-weight: 500; color: var(--ppd-text-muted); font-size: 10.5px; }
+    .ppd-lpill.zero { opacity: 0.55; }
+    .ppd-lpill-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 3px;
+    }
+    .ppd-lpill-grade {
+      font-size: 11.5px;
+      font-weight: 800;
+      font-family: var(--ppd-font-mono);
+      color: var(--ppd-text);
+    }
+    .ppd-lpill-cnt {
+      font-size: 11.5px;
+      font-weight: 700;
+      font-family: var(--ppd-font-mono);
+      color: var(--ppd-text);
+    }
+    .ppd-lpill-sub {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9.5px;
+      color: var(--ppd-text-muted);
+      font-family: var(--ppd-font-mono);
+    }
 
     /* Comparison Matrix */
     .ppd-cmp-head {
@@ -486,21 +511,13 @@
       font-weight: 700;
       color: var(--ppd-text);
     }
-    .ppd-cmp-hint {
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--ppd-text-muted);
-    }
+    .ppd-cmp-hint { font-size: 11px; font-weight: 500; color: var(--ppd-text-muted); }
     .ppd-cmp-wrap {
       border: 1px solid var(--ppd-border);
       border-radius: var(--ppd-radius-md);
       overflow-x: auto;
     }
-    .ppd-cmp-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 11.5px;
-    }
+    .ppd-cmp-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
     .ppd-cmp-table th {
       background: var(--ppd-surface);
       color: var(--ppd-text-secondary);
@@ -511,51 +528,37 @@
       white-space: nowrap;
     }
     .ppd-cmp-table th:first-child { text-align: left; }
-    .ppd-cmp-table th.active-col {
-      color: var(--ppd-brand);
-      background: var(--ppd-brand-soft);
-    }
-    .ppd-cmp-table td {
-      padding: 5px 9px;
-      border-bottom: 1px solid var(--ppd-border-subtle);
-      color: var(--ppd-text);
-      white-space: nowrap;
-    }
-    .ppd-cmp-table tbody tr {
-      transition: background var(--ppd-ease);
-    }
-    .ppd-cmp-table tbody tr:hover td {
-      background: var(--ppd-surface);
-    }
+    .ppd-cmp-table th.active-col { color: var(--ppd-brand); background: var(--ppd-brand-soft); }
+    .ppd-cmp-table td { padding: 5px 9px; border-bottom: 1px solid var(--ppd-border-subtle); color: var(--ppd-text); white-space: nowrap; }
+    .ppd-cmp-table tbody tr { transition: background var(--ppd-ease); }
+    .ppd-cmp-table tbody tr:hover td { background: var(--ppd-surface); }
     .ppd-cmp-table tr:last-child td { border-bottom: none; }
-    .ppd-cmp-table td.num {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      font-family: var(--ppd-font-mono);
-      font-weight: 600;
-    }
-    .ppd-cmp-table td.active-col { background: #fffafb; }
-    .ppd-empty-box {
-      text-align: center;
-      padding: 20px 12px;
-      color: var(--ppd-text-muted);
-      font-size: 12.5px;
-    }
+    .ppd-cmp-table td.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--ppd-font-mono); font-weight: 600; }
+    .ppd-cmp-table td.active-col { background: var(--ppd-active-col); }
+    .ppd-empty-box { text-align: center; padding: 20px 12px; color: var(--ppd-text-muted); font-size: 12.5px; }
   `;
 
   function buildChartSVG(primary, overlay, options) {
     const mode = options.chartMode || 'bar';
     const showSd = options.showSd !== false;
     const myPos = options.myPos || null;
+    const isDark = Boolean(options.isDark);
 
     const W = 760;
     const H = 248;
     const padL = 40;
     const padR = 16;
     const padT = 42;
-    const padB = 42; // extra room for integrated Box-and-Whisker statistical strip
+    const padB = 42;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
+
+    const haloColor = isDark ? '#0f172a' : '#fafcff';
+    const gridColor = isDark ? '#1e293b' : '#f1f5f9';
+    const baseLineColor = isDark ? '#475569' : '#cbd5e1';
+    const labelTextColor = isDark ? '#e2e8f0' : '#334155';
+    const mutedTextColor = isDark ? '#94a3b8' : '#64748b';
+    const zeroBinColor = isDark ? '#334155' : '#e2e8f0';
 
     const bins = primary.bins || [];
     const n = bins.length || 21;
@@ -606,9 +609,13 @@
 
     svgParts.push(`
       <defs>
+        <linearGradient id="ppd-gold-bar" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#facc15"/>
+          <stop offset="100%" stop-color="#ca8a04"/>
+        </linearGradient>
         <linearGradient id="ppd-my-bar" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#e11d48"/>
-          <stop offset="100%" stop-color="#9f1239"/>
+          <stop offset="0%" stop-color="#f43f5e"/>
+          <stop offset="100%" stop-color="#be123c"/>
         </linearGradient>
         <linearGradient id="ppd-cdf-grad" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#be123c" stop-opacity="0.18"/>
@@ -624,11 +631,11 @@
       const isQ = mode === 'cdf' && (tv === 25 || tv === 50 || tv === 75);
       svgParts.push(
         `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${
-          isBase ? '#cbd5e1' : isQ ? '#cbd5e1' : '#f1f5f9'
+          isBase ? baseLineColor : isQ ? baseLineColor : gridColor
         }" stroke-width="${isBase ? 1.2 : 1}" ${isQ ? 'stroke-dasharray="4 3"' : ''}/>`
       );
       svgParts.push(
-        `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" font-family="ui-monospace,Menlo,monospace" fill="#64748b">${fmt(tv, 0)}${yUnit}</text>`
+        `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" font-family="ui-monospace,Menlo,monospace" fill="${mutedTextColor}">${fmt(tv, 0)}${yUnit}</text>`
       );
     }
 
@@ -640,10 +647,10 @@
       const x2 = scoreToX(sdHi);
       if (x2 > x1) {
         svgParts.push(
-          `<rect x="${x1.toFixed(1)}" y="${padT}" width="${(x2 - x1).toFixed(1)}" height="${plotH}" fill="#1d4ed8" fill-opacity="0.06" rx="3"/>`
+          `<rect x="${x1.toFixed(1)}" y="${padT}" width="${(x2 - x1).toFixed(1)}" height="${plotH}" fill="#3b82f6" fill-opacity="${isDark ? '0.11' : '0.06'}" rx="3"/>`
         );
         svgParts.push(
-          `<line x1="${x1.toFixed(1)}" y1="${padT}" x2="${x2.toFixed(1)}" y2="${padT}" stroke="#93c5fd" stroke-width="1.8"/>`
+          `<line x1="${x1.toFixed(1)}" y1="${padT}" x2="${x2.toFixed(1)}" y2="${padT}" stroke="${isDark ? '#60a5fa' : '#93c5fd'}" stroke-width="1.8"/>`
         );
       }
     }
@@ -658,17 +665,21 @@
         const isMine = myPos && Math.abs(b.diem - myPos.matchedBinScore) < 0.001;
 
         if (bh > 0) {
-          const fill = isMine
-            ? 'url(#ppd-my-bar)'
-            : isOverlayMode
-            ? '#2563eb'
-            : BAND_COLORS[b.band] || '#2563eb';
-          const opacity = isMine ? 0.98 : isOverlayMode ? 0.72 : 0.86;
+          let fill;
+          if (isMine) fill = 'url(#ppd-my-bar)';
+          else if (isOverlayMode) fill = '#2563eb';
+          else if (b.letter === 'A+') fill = 'url(#ppd-gold-bar)';
+          else fill = LETTER_COLORS[b.letter] || '#2563eb';
+
+          const opacity = isMine ? 1 : isOverlayMode ? 0.72 : 0.9;
+          const barStroke = isMine
+            ? `stroke="${isDark ? '#fda4af' : '#881337'}" stroke-width="1.8"`
+            : b.letter === 'A+' && !isOverlayMode
+            ? 'stroke="#a16207" stroke-width="0.8"'
+            : '';
 
           svgParts.push(
-            `<rect class="ppd-bar" data-idx="${idx}" x="${(cx - barW / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3.5" fill="${fill}" fill-opacity="${opacity}" ${
-              isMine ? 'stroke="#881337" stroke-width="1.5"' : ''
-            }/>`
+            `<rect class="ppd-bar" data-idx="${idx}" x="${(cx - barW / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3.5" fill="${fill}" fill-opacity="${opacity}" ${barStroke}/>`
           );
 
           if (b.soLuong > 0) {
@@ -676,23 +687,23 @@
             svgParts.push(
               `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 9, y - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-family="ui-monospace,Menlo,monospace" font-weight="${
                 isMine ? '700' : '600'
-              }" fill="${isMine ? '#9f1239' : '#334155'}" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round">${labelTxt}</text>`
+              }" fill="${isMine ? (isDark ? '#fda4af' : '#9f1239') : labelTextColor}" paint-order="stroke" stroke="${haloColor}" stroke-width="3" stroke-linejoin="round">${labelTxt}</text>`
             );
           }
         } else if (isMine) {
           const stubH = Math.max(10, plotH * 0.11);
           svgParts.push(
-            `<rect x="${(cx - barW / 2).toFixed(1)}" y="${(padT + plotH - stubH).toFixed(1)}" width="${barW.toFixed(1)}" height="${stubH.toFixed(1)}" rx="3" fill="#ffe4e6" stroke="#be123c" stroke-width="1.5" stroke-dasharray="3 2"/>`
+            `<rect x="${(cx - barW / 2).toFixed(1)}" y="${(padT + plotH - stubH).toFixed(1)}" width="${barW.toFixed(1)}" height="${stubH.toFixed(1)}" rx="3" fill="rgba(225,29,72,0.18)" stroke="#e11d48" stroke-width="1.5" stroke-dasharray="3 2"/>`
           );
         } else {
           svgParts.push(
-            `<rect x="${(cx - barW / 2).toFixed(1)}" y="${(padT + plotH - 1.5).toFixed(1)}" width="${barW.toFixed(1)}" height="1.5" rx="1" fill="#e2e8f0"/>`
+            `<rect x="${(cx - barW / 2).toFixed(1)}" y="${(padT + plotH - 1.5).toFixed(1)}" width="${barW.toFixed(1)}" height="1.5" rx="1" fill="${zeroBinColor}"/>`
           );
         }
       });
 
       if (isOverlayMode && overlay && overlay.bins) {
-        const overlayStroke = mode === 'tabCompare' ? '#6d28d9' : '#0f172a';
+        const overlayStroke = mode === 'tabCompare' ? '#8b5cf6' : isDark ? '#f8fafc' : '#0f172a';
         const cmpMap = new Map(overlay.bins.map((b) => [b.diem, b]));
         const pts = bins.map((b, idx) => {
           const cb = cmpMap.get(b.diem);
@@ -706,7 +717,7 @@
         const areaD = `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
 
         if (mode === 'compare') {
-          svgParts.push(`<path d="${areaD}" fill="#0f172a" fill-opacity="0.05"/>`);
+          svgParts.push(`<path d="${areaD}" fill="${overlayStroke}" fill-opacity="0.06"/>`);
         }
         svgParts.push(
           `<path d="${pathD}" fill="none" stroke="${overlayStroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
@@ -714,25 +725,20 @@
         pts.forEach((p) => {
           if (p.pct > 0) {
             svgParts.push(
-              `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="#ffffff" stroke="${overlayStroke}" stroke-width="1.8"/>`
+              `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="${haloColor}" stroke="${overlayStroke}" stroke-width="1.8"/>`
             );
           }
         });
       }
     } else if (mode === 'cdf') {
-      const pts = bins.map((b, idx) => ({
-        x: binCenterX(idx),
-        y: valToY(b.cumPct)
-      }));
+      const pts = bins.map((b, idx) => ({ x: binCenterX(idx), y: valToY(b.cumPct) }));
       const pathD = pts
         .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
         .join(' ');
       const areaD = `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
 
       svgParts.push(`<path d="${areaD}" fill="url(#ppd-cdf-grad)"/>`);
-      svgParts.push(
-        `<path d="${pathD}" fill="none" stroke="#be123c" stroke-width="2.2" stroke-linejoin="round"/>`
-      );
+      svgParts.push(`<path d="${pathD}" fill="none" stroke="#e11d48" stroke-width="2.2" stroke-linejoin="round"/>`);
 
       if (overlay && overlay.bins) {
         const cmpMap = new Map(overlay.bins.map((b) => [b.diem, b]));
@@ -743,21 +749,19 @@
         const cPathD = cPts
           .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
           .join(' ');
-        svgParts.push(
-          `<path d="${cPathD}" fill="none" stroke="#1d4ed8" stroke-width="1.9" stroke-dasharray="5 3"/>`
-        );
+        svgParts.push(`<path d="${cPathD}" fill="none" stroke="#3b82f6" stroke-width="1.9" stroke-dasharray="5 3"/>`);
       }
 
       pts.forEach((p, idx) => {
         if (bins[idx].soLuong > 0) {
           svgParts.push(
-            `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="#ffffff" stroke="#be123c" stroke-width="1.8"/>`
+            `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="${haloColor}" stroke="#e11d48" stroke-width="1.8"/>`
           );
         }
       });
     }
 
-    // Integrated Box-and-Whisker Statistical Strip below X-axis (Min — [Q1 | Median | Q3] — Max + My Score diamond)
+    // Integrated Box-and-Whisker IQR strip
     if (primary.hasData) {
       const boxY = padT + plotH + 29;
       const xMin = scoreToX(primary.min);
@@ -767,33 +771,33 @@
       const xMax = scoreToX(primary.max);
 
       svgParts.push(`<g class="ppd-iqr-strip"><title>Min: ${fmt(primary.min, 1)} | Q1: ${fmt(primary.q1, 2)} | Trung vị: ${fmt(primary.median, 2)} | Q3: ${fmt(primary.q3, 2)} | Max: ${fmt(primary.max, 1)}${myPos ? ` | Bạn: ${fmt(myPos.score, 2)}` : ''}</title>`);
-      svgParts.push(`<text x="${padL - 7}" y="${(boxY + 3).toFixed(1)}" text-anchor="end" font-size="9" font-weight="600" fill="#64748b">IQR</text>`);
+      svgParts.push(`<text x="${padL - 7}" y="${(boxY + 3).toFixed(1)}" text-anchor="end" font-size="9" font-weight="600" fill="${mutedTextColor}">IQR</text>`);
       svgParts.push(`<line x1="${xMin.toFixed(1)}" y1="${boxY}" x2="${xMax.toFixed(1)}" y2="${boxY}" stroke="#94a3b8" stroke-width="1.5"/>`);
       svgParts.push(`<line x1="${xMin.toFixed(1)}" y1="${boxY - 4}" x2="${xMin.toFixed(1)}" y2="${boxY + 4}" stroke="#64748b" stroke-width="1.5"/>`);
       svgParts.push(`<line x1="${xMax.toFixed(1)}" y1="${boxY - 4}" x2="${xMax.toFixed(1)}" y2="${boxY + 4}" stroke="#64748b" stroke-width="1.5"/>`);
       svgParts.push(
-        `<rect x="${Math.min(xQ1, xQ3).toFixed(1)}" y="${boxY - 4.5}" width="${Math.max(4, Math.abs(xQ3 - xQ1)).toFixed(1)}" height="9" rx="2.5" fill="#dbeafe" stroke="#2563eb" stroke-width="1.2"/>`
+        `<rect x="${Math.min(xQ1, xQ3).toFixed(1)}" y="${boxY - 4.5}" width="${Math.max(4, Math.abs(xQ3 - xQ1)).toFixed(1)}" height="9" rx="2.5" fill="${isDark ? '#1e3a8a' : '#dbeafe'}" stroke="${isDark ? '#60a5fa' : '#2563eb'}" stroke-width="1.2"/>`
       );
-      svgParts.push(`<line x1="${xMed.toFixed(1)}" y1="${boxY - 5}" x2="${xMed.toFixed(1)}" y2="${boxY + 5}" stroke="#6d28d9" stroke-width="2.2"/>`);
+      svgParts.push(`<line x1="${xMed.toFixed(1)}" y1="${boxY - 5}" x2="${xMed.toFixed(1)}" y2="${boxY + 5}" stroke="${isDark ? '#c4b5fd' : '#6d28d9'}" stroke-width="2.2"/>`);
       if (myPos) {
         const xm = scoreToX(myPos.score);
         svgParts.push(
-          `<polygon points="${xm.toFixed(1)},${boxY - 5.5} ${(xm + 4.5).toFixed(1)},${boxY} ${xm.toFixed(1)},${boxY + 5.5} ${(xm - 4.5).toFixed(1)},${boxY}" fill="#be123c" stroke="#ffffff" stroke-width="1"/>`
+          `<polygon points="${xm.toFixed(1)},${boxY - 5.5} ${(xm + 4.5).toFixed(1)},${boxY} ${xm.toFixed(1)},${boxY + 5.5} ${(xm - 4.5).toFixed(1)},${boxY}" fill="#e11d48" stroke="${haloColor}" stroke-width="1"/>`
         );
       }
       svgParts.push(`</g>`);
     }
 
-    // Reference markers (Avg, Median, My Score) with non-overlapping pills
+    // Reference markers (Avg, Median, My Score)
     const markers = [];
     if (primary.hasData) {
       markers.push({
         id: 'avg',
         x: scoreToX(primary.avg),
         label: `TB ${fmt(primary.avg, 2)}`,
-        color: '#1d4ed8',
-        bg: '#eff6ff',
-        border: '#93c5fd',
+        color: isDark ? '#93c5fd' : '#1d4ed8',
+        bg: isDark ? '#1e3a8a' : '#eff6ff',
+        border: isDark ? '#3b82f6' : '#93c5fd',
         dash: '4 3',
         priority: 2
       });
@@ -801,9 +805,9 @@
         id: 'median',
         x: scoreToX(primary.median),
         label: `TV ${fmt(primary.median, 2)}`,
-        color: '#6d28d9',
-        bg: '#f5f3ff',
-        border: '#c4b5fd',
+        color: isDark ? '#ddd6fe' : '#6d28d9',
+        bg: isDark ? '#4c1d95' : '#f5f3ff',
+        border: isDark ? '#8b5cf6' : '#c4b5fd',
         dash: '2 3',
         priority: 3
       });
@@ -852,8 +856,8 @@
     for (const m of placed) {
       svgParts.push(
         `<line x1="${m.x.toFixed(1)}" y1="${(m.by + m.ph).toFixed(1)}" x2="${m.x.toFixed(1)}" y2="${(padT + plotH).toFixed(1)}" stroke="${
-          m.id === 'mine' ? '#be123c' : m.color
-        }" stroke-width="${m.id === 'mine' ? '1.8' : '1.3'}" ${m.dash ? `stroke-dasharray="${m.dash}"` : ''} stroke-opacity="0.85"/>`
+          m.id === 'mine' ? '#e11d48' : m.color
+        }" stroke-width="${m.id === 'mine' ? '1.8' : '1.3'}" ${m.dash ? `stroke-dasharray="${m.dash}"` : ''} stroke-opacity="0.88"/>`
       );
     }
     for (const m of placed) {
@@ -861,7 +865,7 @@
       if (Math.abs(centerBx - m.x) > 4) {
         svgParts.push(
           `<line x1="${m.x.toFixed(1)}" y1="${(m.by + m.ph).toFixed(1)}" x2="${centerBx.toFixed(1)}" y2="${(m.by + m.ph).toFixed(1)}" stroke="${
-            m.id === 'mine' ? '#be123c' : m.color
+            m.id === 'mine' ? '#e11d48' : m.color
           }" stroke-width="1" stroke-opacity="0.6"/>`
         );
       }
@@ -882,13 +886,13 @@
         `<text x="${cx.toFixed(1)}" y="${(padT + plotH + 15).toFixed(1)}" text-anchor="middle" font-size="${
           isInt || isMine ? '10' : '9'
         }" font-family="ui-monospace,Menlo,monospace" font-weight="${isMine ? '700' : isInt ? '600' : '400'}" fill="${
-          isMine ? '#be123c' : isInt ? '#334155' : '#94a3b8'
+          isMine ? (isDark ? '#fda4af' : '#be123c') : isInt ? labelTextColor : mutedTextColor
         }">${fmt(b.diem, 1)}</text>`
       );
     });
 
     svgParts.push(
-      `<rect id="ppd-hover-band" x="0" y="${padT}" width="${colW.toFixed(1)}" height="${plotH}" fill="#0f172a" fill-opacity="0" rx="4" pointer-events="none"/>`
+      `<rect id="ppd-hover-band" x="0" y="${padT}" width="${colW.toFixed(1)}" height="${plotH}" fill="${isDark ? '#ffffff' : '#0f172a'}" fill-opacity="0" rx="4" pointer-events="none"/>`
     );
 
     bins.forEach((b, idx) => {
@@ -901,16 +905,17 @@
     return `<svg class="ppd-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Biểu đồ phổ điểm học phần">${svgParts.join('')}</svg>`;
   }
 
-  function downloadSvgAsPng(svgEl, filename) {
+  function downloadSvgAsPng(svgEl, filename, isDark) {
     if (!svgEl) return;
     try {
       const clone = svgEl.cloneNode(true);
       clone.setAttribute('width', '1520');
       clone.setAttribute('height', '496');
+      const bgColor = isDark ? '#0f172a' : '#ffffff';
       const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       bg.setAttribute('width', '100%');
       bg.setAttribute('height', '100%');
-      bg.setAttribute('fill', '#ffffff');
+      bg.setAttribute('fill', bgColor);
       clone.insertBefore(bg, clone.firstChild);
 
       const xml = new XMLSerializer().serializeToString(clone);
@@ -922,7 +927,7 @@
         canvas.width = 1520;
         canvas.height = 496;
         const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = bgColor;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         URL.revokeObjectURL(url);
@@ -941,12 +946,18 @@
       .join(' · ');
     const tabName = activeTab === 'diemThi' ? 'Điểm thi' : 'Điểm tổng kết';
     const scopeName = scope === 'toanHocPhan' ? 'Toàn học phần' : 'Lớp tín chỉ';
+    const lb = primary.letterBrackets || [];
+    const letterLine = lb
+      .filter((x) => x.count > 0)
+      .map((x) => `${x.letter}: ${x.count} (${x.pct}%)`)
+      .join(' | ');
     const lines = [
       `Phổ điểm PTIT S-Link${title ? ' — ' + title : ''}`,
       `${tabName} · ${scopeName} (${fmtInt(primary.total)} SV)`,
       `• TB: ${fmtFixed(primary.avg, 2)} | Trung vị: ${fmtFixed(primary.median, 2)} | ĐLC: ${fmtFixed(primary.doLechChuan, 2)} | Mode: ${fmt(primary.diemNhieuNhat, 1)} (${fmtInt(primary.modeCount)} SV)`,
-      `• Min–Max: ${fmt(primary.min, 1)}–${fmt(primary.max, 1)} | Q1–Q3: ${fmt(primary.q1, 2)}–${fmt(primary.q3, 2)} | Qua môn: ${primary.passRate}% | Giỏi (≥8.5): ${primary.brackets[0].pct}%`
-    ];
+      `• Min–Max: ${fmt(primary.min, 1)}–${fmt(primary.max, 1)} | Q1–Q3: ${fmt(primary.q1, 2)}–${fmt(primary.q3, 2)} | Qua môn: ${primary.passRate}%`,
+      letterLine ? `• Thang chữ: ${letterLine}` : ''
+    ].filter(Boolean);
     if (myPos) {
       lines.push(
         `• Điểm của bạn: ${fmt(myPos.score, 2)} (${myPos.letter}) — Hạng #${myPos.rank}/${myPos.total}, so với TB: ${fmtDelta(myPos.diffAvg)}`
@@ -958,6 +969,11 @@
       );
     }
     return lines.join('\n');
+  }
+
+  function getLetterStat(block, letter) {
+    const list = block && block.letterBrackets ? block.letterBrackets : [];
+    return list.find((x) => x.letter === letter) || { count: 0, pct: 0 };
   }
 
   function buildComparisonMatrix(ctxInfo) {
@@ -991,8 +1007,23 @@
         { name: 'Độ lệch chuẩn (SD)', fn: (b) => fmtFixed(b.doLechChuan, 2) },
         { name: 'Phổ biến nhất (Mode)', fn: (b) => `${fmt(b.diemNhieuNhat, 1)} (${fmtInt(b.modeCount)})` },
         { name: 'Min – Max', fn: (b) => `${fmt(b.min, 1)} – ${fmt(b.max, 1)}` },
-        { name: 'Giỏi (≥8.5) / Khá-Giỏi (≥7)', fn: (b) => `${b.brackets[0].pct}% / ${fmt(b.brackets[0].pct + b.brackets[1].pct, 1)}%` },
-        { name: 'Không đạt (< 4.0)', fn: (b) => `${b.failRate}% (${fmtInt(b.failCount)})` }
+        {
+          name: 'A+ (≥9.0) / A (8.5)',
+          fn: (b) => {
+            const ap = getLetterStat(b, 'A+');
+            const a = getLetterStat(b, 'A');
+            return `${ap.pct}% (${fmtInt(ap.count)}) / ${a.pct}% (${fmtInt(a.count)})`;
+          }
+        },
+        {
+          name: 'B+ (8.0) / B (7–7.5)',
+          fn: (b) => {
+            const bp = getLetterStat(b, 'B+');
+            const bv = getLetterStat(b, 'B');
+            return `${bp.pct}% (${fmtInt(bp.count)}) / ${bv.pct}% (${fmtInt(bv.count)})`;
+          }
+        },
+        { name: 'Không đạt F (< 4.0)', fn: (b) => `${b.failRate}% (${fmtInt(b.failCount)})` }
       ];
 
       if (hasAnyMy) {
@@ -1001,7 +1032,7 @@
           fn: (b, c) => {
             if (c.my === null || c.my === undefined) return '—';
             const pos = root.PPDStats.computeMyPosition(b, c.my);
-            return pos ? `<span style="color:#be123c">${fmt(pos.score, 2)}</span> (#${pos.rank}/${fmtInt(pos.total)})` : fmt(c.my, 2);
+            return pos ? `<span style="color:var(--ppd-brand)">${fmt(pos.score, 2)}</span> (#${pos.rank}/${fmtInt(pos.total)})` : fmt(c.my, 2);
           }
         });
       }
@@ -1031,6 +1062,10 @@
     const tabText = activeTab === 'diemThi' ? 'Điểm học phần' : 'Điểm thi';
     const myLop = myScore !== null && myScore !== undefined ? root.PPDStats.computeMyPosition(lop, myScore) : null;
     const myToan = myScore !== null && myScore !== undefined ? root.PPDStats.computeMyPosition(toan, myScore) : null;
+    const lopAp = getLetterStat(lop, 'A+');
+    const lopA = getLetterStat(lop, 'A');
+    const toanAp = getLetterStat(toan, 'A+');
+    const toanA = getLetterStat(toan, 'A');
 
     const rows = [
       {
@@ -1055,14 +1090,14 @@
         cls: 'flat'
       },
       {
-        label: 'Giỏi (≥8.5) · Khá-Giỏi (≥7)',
-        vLop: `${lop.brackets[0].pct}% · ${fmt(lop.brackets[0].pct + lop.brackets[1].pct, 0)}%`,
-        vToan: `${toan.brackets[0].pct}% · ${fmt(toan.brackets[0].pct + toan.brackets[1].pct, 0)}%`,
-        diff: fmtDelta(lop.brackets[0].pct - toan.brackets[0].pct, '%'),
-        cls: lop.brackets[0].pct > toan.brackets[0].pct ? 'up' : lop.brackets[0].pct < toan.brackets[0].pct ? 'down' : 'flat'
+        label: 'A+ (≥9.0) / A (8.5)',
+        vLop: `${lopAp.pct}% (${fmtInt(lopAp.count)}) / ${lopA.pct}% (${fmtInt(lopA.count)})`,
+        vToan: `${toanAp.pct}% (${fmtInt(toanAp.count)}) / ${toanA.pct}% (${fmtInt(toanA.count)})`,
+        diff: `A+ ${fmtDelta(lopAp.pct - toanAp.pct, '%')}`,
+        cls: lopAp.pct > toanAp.pct ? 'up' : lopAp.pct < toanAp.pct ? 'down' : 'flat'
       },
       {
-        label: 'Không đạt (< 4.0)',
+        label: 'Không đạt F (< 4.0)',
         vLop: `${lop.failRate}% (${fmtInt(lop.failCount)})`,
         vToan: `${toan.failRate}% (${fmtInt(toan.failCount)})`,
         diff: fmtDelta(lop.failRate - toan.failRate, '%'),
@@ -1117,12 +1152,16 @@
   function renderWidget(hostEl, config) {
     if (!hostEl) return null;
 
+    const isDark = detectDarkContext(hostEl);
+    hostEl.classList.toggle('ppd-dark', isDark);
+
     const shadow = hostEl.shadowRoot || hostEl.attachShadow({ mode: 'open' });
     const state = hostEl.__ppdState || {
       chartMode: 'bar',
       showSd: true,
       localScope: null,
-      localTab: null
+      localTab: null,
+      editingScore: false
     };
     hostEl.__ppdState = state;
 
@@ -1132,6 +1171,7 @@
     const allowScopeSwitch = Boolean(config.allowScopeSwitch);
     const allowTabSwitch = Boolean(config.allowTabSwitch);
     const tabDatasets = config.tabDatasets || null;
+    const onManualScore = typeof config.onManualScore === 'function' ? config.onManualScore : null;
     const meta = config.meta || {};
     const externalMyScore =
       config.myScore !== undefined && config.myScore !== null
@@ -1214,36 +1254,40 @@
       const svgHtml = buildChartSVG(primary, overlayBlock, {
         chartMode: state.chartMode,
         showSd: state.showSd,
-        myPos
+        myPos,
+        isDark
       });
 
       let legendHtml = '';
       if (state.chartMode === 'compare') {
         legendHtml = `
           <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#2563eb"></span>${esc(scopeLabel)} (%)</span>
-          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#0f172a;border-radius:50%"></span>${esc(otherScopeLabel)} (%)</span>
-          ${myPos ? `<span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#be123c"></span><b style="color:#9f1239">Cột của bạn (${fmt(myPos.score, 2)})</b></span>` : ''}
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:${isDark ? '#f8fafc' : '#0f172a'};border-radius:50%"></span>${esc(otherScopeLabel)} (%)</span>
+          ${myPos ? `<span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#e11d48"></span><b style="color:var(--ppd-brand)">Cột của bạn (${fmt(myPos.score, 2)})</b></span>` : ''}
         `;
       } else if (state.chartMode === 'tabCompare') {
         legendHtml = `
           <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#2563eb"></span>${esc(tabLabel)} (%)</span>
-          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#6d28d9;border-radius:50%"></span>${esc(otherTabLabel)} (%)</span>
-          ${myPos ? `<span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#be123c"></span><b style="color:#9f1239">Bạn (${fmt(myPos.score, 2)})</b></span>` : ''}
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#8b5cf6;border-radius:50%"></span>${esc(otherTabLabel)} (%)</span>
+          ${myPos ? `<span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#e11d48"></span><b style="color:var(--ppd-brand)">Bạn (${fmt(myPos.score, 2)})</b></span>` : ''}
         `;
       } else if (state.chartMode === 'cdf') {
         legendHtml = `
-          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#be123c"></span>Tích lũy ${esc(scopeLabel)}</span>
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#e11d48"></span>Tích lũy ${esc(scopeLabel)}</span>
           ${hasBothScopes ? `<span class="ppd-legend-item"><span class="ppd-legend-line"></span>Tích lũy ${esc(otherScopeLabel)}</span>` : ''}
         `;
       } else {
         legendHtml = `
-          ${myPos ? `<span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#be123c"></span><b style="color:#9f1239">Cột của bạn (${fmt(myPos.score, 2)})</b></span>` : ''}
-          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#059669"></span>≥8.5 (A)</span>
-          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#2563eb"></span>7–8.4 (B)</span>
-          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#d97706"></span>5.5–6.9 (C)</span>
-          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#ea580c"></span>4–5.4 (D)</span>
-          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#dc2626"></span>&lt;4 (F)</span>
-          ${state.showSd ? `<span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:rgba(29,78,216,0.18);border:1px solid #93c5fd"></span>±1 ĐLC</span>` : ''}
+          ${myPos ? `<span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#e11d48"></span><b style="color:var(--ppd-brand)">Cột bạn (${fmt(myPos.score, 2)})</b></span>` : ''}
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#eab308"></span>A+ (≥9)</span>
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#10b981"></span>A (8.5)</span>
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#2563eb"></span>B+ (8)</span>
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#06b6d4"></span>B (7–7.5)</span>
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#8b5cf6"></span>C+ (6.5)</span>
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#f97316"></span>C (5.5–6)</span>
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#ef4444"></span>D/D+ (4–5)</span>
+          <span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:#991b1b"></span>F (&lt;4)</span>
+          ${state.showSd ? `<span class="ppd-legend-item"><span class="ppd-legend-swatch" style="background:rgba(59,130,246,0.22);border:1px solid #93c5fd"></span>±1 ĐLC</span>` : ''}
         `;
       }
 
@@ -1281,26 +1325,36 @@
         `
           : '';
 
-      const stackedSegments = primary.brackets
+      const letterList = primary.letterBrackets || [];
+      const stackedSegments = letterList
         .filter((b) => b.count > 0)
         .map(
           (b) =>
-            `<div class="ppd-stacked-seg" style="width:${b.pct}%;background:${BAND_COLORS[b.key] || b.color}" title="${esc(b.label)} (${esc(b.range)}): ${fmtInt(b.count)} SV (${b.pct}%)">${
-              b.pct >= 11 ? `${b.pct}%` : ''
+            `<div class="ppd-stacked-seg" style="width:${b.pct}%;background:${b.color}" title="${esc(b.letter)} (${esc(b.range)}): ${fmtInt(b.count)} SV (${b.pct}%)">${
+              b.pct >= 9 ? `${esc(b.letter)} ${b.pct}%` : ''
             }</div>`
         )
         .join('');
 
-      const bracketPills = primary.brackets
+      const letterPills = letterList
         .map(
           (b) => `
-            <div class="ppd-bpill" style="border-left-color:${BAND_COLORS[b.key] || b.color}">
-              <span class="ppd-bpill-left"><b>${esc(b.letter)}</b> ${esc(b.range)}</span>
-              <span class="ppd-bpill-right">${fmtInt(b.count)} <span>(${b.pct}%)</span></span>
+            <div class="ppd-lpill ${b.count === 0 ? 'zero' : ''}" style="border-top-color:${b.color}" title="${esc(b.label)} (${esc(b.range)}): ${fmtInt(b.count)} SV (${b.pct}%)">
+              <div class="ppd-lpill-top">
+                <span class="ppd-lpill-grade">${esc(b.letter)}</span>
+                <span class="ppd-lpill-cnt">${fmtInt(b.count)}</span>
+              </div>
+              <div class="ppd-lpill-sub">
+                <span>${esc(b.range)}</span>
+                <span>${b.pct}%</span>
+              </div>
             </div>
           `
         )
         .join('');
+
+      const apStat = getLetterStat(primary, 'A+');
+      const aStat = getLetterStat(primary, 'A');
 
       const cmpHtml = buildComparisonMatrix({
         activeTab,
@@ -1310,6 +1364,16 @@
         tabDatasets,
         myScore: curMyScore
       });
+
+      const quickScoreHtml =
+        !myPos && onManualScore
+          ? state.editingScore
+            ? `<span class="ppd-quick-score">
+                <input type="text" id="ppd-manual-score" class="ppd-quick-inp" placeholder="vd: 6.3" aria-label="Nhập điểm của bạn" />
+                <button type="button" class="ppd-chip-btn brand-chip" data-action="save-score">${ICONS.check}</button>
+              </span>`
+            : `<button type="button" class="ppd-chip-btn brand-chip" data-action="edit-score" title="Nhập nhanh điểm của bạn nếu S-Link không tự hiện">${ICONS.plus}<span>Điểm bạn</span></button>`
+          : '';
 
       const leftControls = [];
       if (allowTabSwitch && hasOtherTab) {
@@ -1340,7 +1404,7 @@
         <style>${STYLES}</style>
         <div class="ppd-wrap">
           <div class="ppd-toolbar">
-            <div class="ppd-toolbar-left">${leftControls.join('')}</div>
+            <div class="ppd-toolbar-left">${leftControls.join('')}${quickScoreHtml}</div>
             <div class="ppd-controls">
               <div class="ppd-seg" role="group" aria-label="Chế độ biểu đồ">
                 <button class="ppd-seg-btn ${state.chartMode === 'bar' ? 'active' : ''}" aria-pressed="${state.chartMode === 'bar'}" data-mode="bar">Cột</button>
@@ -1401,9 +1465,9 @@
             </div>
 
             <div class="ppd-kpi">
-              <div class="ppd-kpi-label">Đạt / Giỏi (≥8.5)</div>
-              <div class="ppd-kpi-val" style="color:${primary.passRate >= 85 ? 'var(--ppd-emerald)' : '#b45309'}"><span>${fmt(primary.passRate, 0)}%</span></div>
-              <div class="ppd-kpi-sub">Giỏi ${primary.brackets[0].pct}% · Trượt ${fmtInt(primary.failCount)}</div>
+              <div class="ppd-kpi-label">Đạt / A+ · A</div>
+              <div class="ppd-kpi-val" style="color:${primary.passRate >= 85 ? 'var(--ppd-emerald)' : '#d97706'}"><span>${fmt(primary.passRate, 0)}%</span></div>
+              <div class="ppd-kpi-sub"><span style="color:#ca8a04;font-weight:700">A+ ${fmtInt(apStat.count)}</span> · <span style="color:#10b981;font-weight:700">A ${fmtInt(aStat.count)}</span> · F ${fmtInt(primary.failCount)}</div>
             </div>
           </div>
 
@@ -1411,7 +1475,7 @@
 
           <div class="ppd-brackets-box">
             <div class="ppd-stacked-bar">${stackedSegments}</div>
-            <div class="ppd-brackets-pills">${bracketPills}</div>
+            <div class="ppd-letters-grid">${letterPills}</div>
           </div>
 
           ${cmpHtml}
@@ -1446,12 +1510,13 @@
 
           const ob = overlayMap ? overlayMap.get(b.diem) : null;
           const isMine = myPos && Math.abs(b.diem - myPos.matchedBinScore) < 0.001;
-          const bandCol = isMine ? '#be123c' : BAND_COLORS[b.band] || '#2563eb';
+          const bandCol = isMine ? '#e11d48' : LETTER_COLORS[b.letter] || '#2563eb';
+          const letterTextColor = b.letter === 'A+' && !isMine ? '#0f172a' : '#ffffff';
 
           tooltip.innerHTML = `
             <div class="ppd-tt-head">
               <span>Điểm ${fmt(b.diem, 1)}${isMine ? ' · Bạn' : ''}</span>
-              <span class="ppd-tt-letter" style="background:${bandCol};color:#fff">${esc(b.letter)}</span>
+              <span class="ppd-tt-letter" style="background:${bandCol};color:${letterTextColor}">${esc(b.letter)}</span>
             </div>
             <div class="ppd-tt-row"><span>${esc(scopeLabel)}:</span><strong>${fmtInt(b.soLuong)} SV (${fmt(b.pct, 1)}%)</strong></div>
             <div class="ppd-tt-row"><span>Tích lũy ≤ ${fmt(b.diem, 1)}:</span><strong>${fmtInt(b.cumCount)}/${fmtInt(primary.total)} (${fmt(b.cumPct, 1)}%)</strong></div>
@@ -1506,6 +1571,40 @@
         });
       });
 
+      const editScoreBtn = shadow.querySelector('[data-action="edit-score"]');
+      if (editScoreBtn) {
+        editScoreBtn.addEventListener('click', () => {
+          state.editingScore = true;
+          paint();
+          const inp = shadow.getElementById('ppd-manual-score');
+          if (inp) inp.focus();
+        });
+      }
+
+      const saveManual = () => {
+        const inp = shadow.getElementById('ppd-manual-score');
+        if (!inp || !onManualScore) return;
+        const raw = inp.value.trim();
+        if (!raw) return;
+        const n = Number(raw.replace(',', '.'));
+        if (Number.isFinite(n) && n >= 0 && n <= 10) {
+          state.editingScore = false;
+          onManualScore(n);
+        }
+      };
+      const saveScoreBtn = shadow.querySelector('[data-action="save-score"]');
+      if (saveScoreBtn) saveScoreBtn.addEventListener('click', saveManual);
+      const manualInp = shadow.getElementById('ppd-manual-score');
+      if (manualInp) {
+        manualInp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') saveManual();
+          if (e.key === 'Escape') {
+            state.editingScore = false;
+            paint();
+          }
+        });
+      }
+
       const sdBtn = shadow.querySelector('[data-action="toggle-sd"]');
       if (sdBtn) {
         sdBtn.addEventListener('click', () => {
@@ -1519,7 +1618,7 @@
         pngBtn.addEventListener('click', () => {
           const svg = shadow.querySelector('svg.ppd-svg');
           const base = [meta.hocPhan, meta.lopTinChi, activeTab, scope].filter(Boolean).join('_') || 'pho-diem-ptit';
-          downloadSvgAsPng(svg, `${base}.png`);
+          downloadSvgAsPng(svg, `${base}.png`, isDark);
         });
       }
 
@@ -1545,6 +1644,6 @@
 
   root.PPDRenderer = {
     renderWidget,
-    BAND_COLORS
+    LETTER_COLORS
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -15,11 +15,11 @@ Tiện ích trình duyệt (Chrome Extension — Manifest V3) giúp khôi phục
 
 - Tự động chèn trực tiếp vào cửa sổ **Phổ điểm** trên `slink.ptit.edu.vn` (thay thế trạng thái `Không có dữ liệu`) và đồng bộ tức thì khi chuyển giữa **Lớp tín chỉ / Toàn học phần** hoặc **Điểm thi / Điểm học phần**.
 - **4 chế độ hiển thị đồ thị**:
-  - **Cột (Histogram)**: tô màu theo 5 mức điểm chuẩn PTIT (`A/A+`, `B/B+`, `C/C+`, `D/D+`, `F`), tích hợp đường gióng **Trung bình (TB)**, **Trung vị (TV)**, **vùng ±1 Độ lệch chuẩn**, và dải **Box-and-Whisker (IQR)** ngay dưới trục điểm.
+  - **Cột (Histogram)**: tách riêng đủ **9 mức điểm chữ chuẩn PTIT** (`A+` vàng kim `≥ 9.0`, `A` xanh lá `8.5`, `B+`, `B`, `C+`, `C`, `D+`, `D`, `F`), tích hợp đường gióng **Trung bình (TB)**, **Trung vị (TV)**, **vùng ±1 Độ lệch chuẩn**, và dải **Box-and-Whisker (IQR)** ngay dưới trục điểm. Tự động tương thích cả giao diện sáng và chế độ tối (Dark Mode / Dark Reader).
   - **Lớp vs HP**: chồng đường phân bố phần trăm của **Toàn học phần** lên cột **Lớp tín chỉ** để so sánh trực diện.
   - **Thi vs TK**: chồng phân bố **Điểm thi** với **Điểm tổng kết** trên cùng trục điểm.
   - **Tích lũy (CDF)**: đường phần trăm tích lũy kèm các mốc tứ phân vị `25% / 50% / 75%`.
-- **Nổi bật cột điểm của bạn**: tự động tô đỏ đậm cột điểm của bạn, đánh dấu chính xác đến từng điểm lẻ (ví dụ `8.7`, `9.5`), tính hạng trong lớp / toàn học phần, độ lệch chuẩn cá nhân (`z-score`) và số lượng sinh viên cùng mốc / thấp hơn.
+- **Nổi bật cột điểm của bạn**: tự động nhận diện điểm cá nhân (hỗ trợ cả dấu phẩy/chấm như `6,3` / `8.7`, cập nhật động từ S-Link hoặc đồng bộ từ QLDT, kèm nút **+ Điểm bạn** để nhập nhanh nếu thiếu), tô đỏ đậm cột điểm của bạn, tính hạng trong lớp / toàn học phần, độ lệch chuẩn cá nhân (`z-score`) và số lượng sinh viên cùng mốc / thấp hơn.
 - **So sánh tổng hợp 4 chiều**: tự động mở rộng bảng so sánh đủ 4 cột (`Lớp · Thi`, `Toàn HP · Thi`, `Lớp · Tổng kết`, `Toàn HP · Tổng kết`).
 - Hỗ trợ **xuất ảnh biểu đồ PNG** và **sao chép nhanh** tóm tắt thống kê.
 
@@ -40,7 +40,7 @@ Tiện ích trình duyệt (Chrome Extension — Manifest V3) giúp khôi phục
 
 ### 4. Dự đoán Học bổng & Xếp hạng (Lớp hành chính & Toàn ngành / khóa)
 
-- Tab **Học bổng**: dựa hoàn toàn vào **phổ điểm ẩn danh** của các môn đã crawl hoặc đã mở trên S-Link (kết hợp tương quan liên môn $\rho = 0.50$ và phân bố chuẩn cụt trên thang `[0 – 4.0]`):
+- Tab **Học bổng**: dựa hoàn toàn vào **phổ điểm ẩn danh** của các môn tính GPA đã crawl hoặc đã mở trên S-Link (tự động loại trừ các môn không tính GPA như **Kỹ năng mềm** — *Kỹ năng thuyết trình, Kỹ năng làm việc nhóm, Kỹ năng đổi mới sáng tạo...*, **GDTC**, **GDQP**; kết hợp tương quan liên môn $\rho = 0.50$ và phân bố chuẩn cụt trên thang `[0 – 4.0]`):
   - **Ước lượng số sinh viên có GPA cao hơn bạn** và **hạng dự đoán** trong **Lớp hành chính** (mặc định `50 SV`, mốc học bổng `5% – 8%`) lẫn **Toàn ngành / cùng khóa** (mốc học bổng `5% – 10%`, tự ước lượng sĩ số theo phổ điểm toàn học phần và cho phép chỉnh tay).
   - Tính **ngưỡng GPA cần đạt** để lọt Top `5%`, `8%`, `10%` và mức chênh lệch GPA cần cải thiện.
   - Bảng phân tích **đóng góp từng môn** (`Kéo hạng ↑` / `Kéo tụt ↓`) theo từng học kỳ.

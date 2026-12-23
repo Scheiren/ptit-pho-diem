@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PTIT S-Link Phổ Điểm",
   "short_name": "S-Link Phổ Điểm",
-  "version": "1.6.0",
+  "version": "1.8.0",
   "description": "Khôi phục và hiển thị trực quan phổ điểm học phần, đồ thị phân bố, trung bình, trung vị, độ lệch chuẩn và xếp hạng trên S-Link PTIT.",
   "icons": {
     "16": "icons/icon16.png",

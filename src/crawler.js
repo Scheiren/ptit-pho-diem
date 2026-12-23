@@ -213,9 +213,38 @@
     } catch (_) {}
   }
 
+  function isValidCourseCode(str) {
+    return /^[A-Z]{2,6}[0-9]{3,6}[A-Z0-9]*$/i.test(String(str || '').trim());
+  }
+
+  function resolveCourseCode(maHP, lopTinChi, fallbackName) {
+    const raw = String(maHP || '').trim();
+    if (isValidCourseCode(raw)) return raw.toUpperCase();
+    const ltc = String(lopTinChi || '').trim();
+    if (ltc) {
+      const prefix = ltc.split('-')[0].trim();
+      if (isValidCourseCode(prefix)) return prefix.toUpperCase();
+    }
+    const nm = String(fallbackName || '').trim();
+    if (nm && !/^(lớp tín chỉ|toàn học phần|học phần|học kỳ)$/i.test(nm)) return nm;
+    return '';
+  }
+
+  function extractBinsFromTabBlock(tabBlock, scopeKey) {
+    if (!tabBlock) return null;
+    const direct = tabBlock[scopeKey]?.danhSachDiem;
+    if (Array.isArray(direct) && direct.length) return direct;
+    if (tabBlock.rawPacket && window.PPDStats) {
+      const ex = window.PPDStats.extractPayload(tabBlock.rawPacket);
+      if (ex && ex[scopeKey] && ex[scopeKey].hasData) return ex[scopeKey].bins;
+    }
+    return null;
+  }
+
   /**
    * Build course distribution items for the Scholarship & Rank estimator
-   * from crawled courses (preferred) or manually viewed S-Link history.
+   * from crawled courses (preferred), live session store, or manually viewed S-Link history.
+   * Recovers valid course codes, rawPacket bins, and letter-grade GPA fallbacks.
    */
   function collectDistributionItems() {
     const items = [];
@@ -236,32 +265,52 @@
     for (const r of crawledMap.values()) {
       const tabBlock = r.diemHocPhan || r.diemThi;
       if (!tabBlock) continue;
-      const lopBins = tabBlock.lopTinChi?.danhSachDiem || null;
-      const toanBins = tabBlock.toanHocPhan?.danhSachDiem || null;
+      const lopBins = extractBinsFromTabBlock(tabBlock, 'lopTinChi');
+      const toanBins = extractBinsFromTabBlock(tabBlock, 'toanHocPhan');
       if (!lopBins && !toanBins) continue;
 
-      let my10 = r.diemTongKetCuaBan ?? tabBlock.myScore ?? r.diemThiCuaBan ?? null;
-      if (my10 === null && window.PPDQldt) {
-        const q = window.PPDQldt.lookupCourse({
-          maHocPhan: r.maHocPhan,
+      const cleanCode = resolveCourseCode(r.maHocPhan, r.lopTinChi, r.tenHocPhan);
+      if (!cleanCode) continue;
+
+      const q =
+        window.PPDQldt &&
+        window.PPDQldt.lookupCourse({
+          maHocPhan: cleanCode,
           tenHocPhan: r.tenHocPhan,
           hocKy: r.hocKy,
           lopTinChi: r.lopTinChi
         });
-        if (q) my10 = q.diemTK10 ?? q.diemThi ?? null;
-      }
-      if (my10 === null) continue;
 
-      const key = `${r.hocKy || ''}|${r.maHocPhan || r.tenHocPhan}`;
+      const diemChu = r.diemChu || (q && q.diemChu) || '';
+      let my10 = r.diemTongKetCuaBan ?? tabBlock.myScore ?? (q && (q.diemTK10 ?? q.diemThi)) ?? r.diemThiCuaBan ?? null;
+      let my4 = q && q.diemTK4 !== null && q.diemTK4 !== undefined ? q.diemTK4 : null;
+      let isApproxScore = false;
+
+      if (my10 === null && diemChu && window.PPDStats) {
+        const approx10 = window.PPDStats.letterToApproxScore10(diemChu);
+        const exact4 = window.PPDStats.letterToGpa4(diemChu);
+        if (approx10 !== null && exact4 !== null) {
+          my10 = approx10;
+          my4 = exact4;
+          isApproxScore = true;
+        }
+      }
+      if (my10 === null && my4 === null) continue;
+
+      const hk = String(r.hocKy || (q && q.hocKyCode) || '').trim();
+      const key = `${hk}|${cleanCode}`;
       if (seen.has(key)) continue;
       seen.add(key);
 
       items.push({
-        maHocPhan: r.maHocPhan || r.tenHocPhan,
-        tenHocPhan: r.tenHocPhan || r.maHocPhan,
-        hocKy: String(r.hocKy || '').trim(),
-        soTinChi: parseCredits(r.soTinChi, r.maHocPhan, r.tenHocPhan),
+        maHocPhan: cleanCode,
+        tenHocPhan: (r.tenHocPhan && !/^(lớp tín chỉ|toàn học phần)$/i.test(r.tenHocPhan) ? r.tenHocPhan : (q && q.tenHocPhan)) || cleanCode,
+        hocKy: hk,
+        diemChu,
+        soTinChi: parseCredits(r.soTinChi, cleanCode, r.tenHocPhan),
         myScore10: my10,
+        myGpa4: my4,
+        isApproxScore,
         lopBins,
         toanBins
       });
@@ -274,26 +323,29 @@
         if (!rec) continue;
         const entry = (rec.diemHocPhan && rec.diemHocPhan.payload) ? rec.diemHocPhan : rec.diemThi;
         if (!entry || !entry.payload) continue;
-        const [hk = '', maHP = '', ltc = ''] = String(ck).split('|');
-        const key = `${hk}|${maHP || ltc}`;
-        if (!maHP || seen.has(key)) continue;
+        const [hk = '', rawMaHP = '', ltc = ''] = String(ck).split('|');
+        const cleanCode = resolveCourseCode(rawMaHP, ltc, '');
+        const key = `${hk}|${cleanCode}`;
+        if (!cleanCode || seen.has(key)) continue;
 
         const lopBins = entry.payload.lopTinChi?.hasData ? entry.payload.lopTinChi.bins : null;
         const toanBins = entry.payload.toanHocPhan?.hasData ? entry.payload.toanHocPhan.bins : null;
         if (!lopBins && !toanBins) continue;
 
         let my10 = entry.myScore ?? null;
-        const q = window.PPDQldt && window.PPDQldt.lookupCourse({ maHocPhan: maHP, hocKy: hk, lopTinChi: ltc });
+        const q = window.PPDQldt && window.PPDQldt.lookupCourse({ maHocPhan: cleanCode, hocKy: hk, lopTinChi: ltc });
         if (my10 === null && q) my10 = q.diemTK10 ?? q.diemThi ?? null;
         if (my10 === null) continue;
 
         seen.add(key);
         items.push({
-          maHocPhan: maHP,
-          tenHocPhan: (q && q.tenHocPhan) || maHP,
+          maHocPhan: cleanCode,
+          tenHocPhan: (q && q.tenHocPhan) || cleanCode,
           hocKy: hk,
-          soTinChi: parseCredits(q && q.soTinChi, maHP, q && q.tenHocPhan),
+          diemChu: (q && q.diemChu) || '',
+          soTinChi: parseCredits(q && q.soTinChi, cleanCode, q && q.tenHocPhan),
           myScore10: my10,
+          myGpa4: q && q.diemTK4 !== null && q.diemTK4 !== undefined ? q.diemTK4 : null,
           lopBins,
           toanBins
         });
@@ -304,10 +356,10 @@
     if (window.PPDStats) {
       for (const h of historyCache) {
         if (!h || !h.raw || h.meta?.tab === 'diemThi') continue;
-        const maHP = h.meta?.hocPhan || '';
+        const cleanCode = resolveCourseCode(h.meta?.hocPhan, h.meta?.lopTinChi, '');
         const hk = String(h.meta?.hocKy || '').trim();
-        const key = `${hk}|${maHP || h.meta?.lopTinChi}`;
-        if (!maHP || seen.has(key)) continue;
+        const key = `${hk}|${cleanCode}`;
+        if (!cleanCode || seen.has(key)) continue;
 
         const ex = window.PPDStats.extractPayload(h.raw);
         if (!ex) continue;
@@ -319,7 +371,7 @@
         const q =
           window.PPDQldt &&
           window.PPDQldt.lookupCourse({
-            maHocPhan: maHP,
+            maHocPhan: cleanCode,
             hocKy: hk,
             lopTinChi: h.meta?.lopTinChi
           });
@@ -328,11 +380,13 @@
 
         seen.add(key);
         items.push({
-          maHocPhan: maHP,
-          tenHocPhan: (q && q.tenHocPhan) || maHP,
+          maHocPhan: cleanCode,
+          tenHocPhan: (q && q.tenHocPhan) || cleanCode,
           hocKy: hk,
-          soTinChi: parseCredits(q && q.soTinChi, maHP, q && q.tenHocPhan),
+          diemChu: (q && q.diemChu) || '',
+          soTinChi: parseCredits(q && q.soTinChi, cleanCode, q && q.tenHocPhan),
           myScore10: my10,
+          myGpa4: q && q.diemTK4 !== null && q.diemTK4 !== undefined ? q.diemTK4 : null,
           lopBins,
           toanBins
         });
@@ -559,12 +613,13 @@
 
         const hpSummary = summarizeTabBlock(hpPayload, hpMyScore);
         const thiSummary = summarizeTabBlock(thiPayload, thiMyScore);
-        const key = ctx1.lopTinChi || maHocPhan || tenHocPhan;
+        const finalCode = resolveCourseCode(ctx1.hocPhan, ctx1.lopTinChi, '') || resolveCourseCode(maHocPhan, '', tenHocPhan);
+        const key = ctx1.lopTinChi || finalCode || tenHocPhan;
 
         crawledMap.set(key, {
           key,
           hocKy: ctx1.hocKy || qldtRec?.hocKyCode || card.semesterLabel,
-          maHocPhan: ctx1.hocPhan || maHocPhan,
+          maHocPhan: finalCode || maHocPhan,
           tenHocPhan,
           lopTinChi: ctx1.lopTinChi || qldtRec?.lopTinChiGuess || '',
           soTinChi: parentInfo.soTinChi || qldtRec?.soTinChi || card.credits,
@@ -790,13 +845,13 @@
     }
 
     .panel {
-      width: min(524px, calc(100vw - 32px));
-      max-height: 78vh;
+      width: min(608px, calc(100vw - 32px));
+      max-height: 86vh;
       background: var(--ppd-bg);
       border: 1px solid var(--ppd-border);
-      border-top: 2.5px solid var(--ppd-brand);
-      border-radius: 12px;
-      box-shadow: 0 22px 48px rgba(15, 23, 42, 0.2), 0 4px 12px rgba(15, 23, 42, 0.08);
+      border-top: 3px solid var(--ppd-brand);
+      border-radius: 14px;
+      box-shadow: 0 24px 54px rgba(15, 23, 42, 0.18), 0 4px 14px rgba(15, 23, 42, 0.06);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -806,17 +861,17 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 9px 12px;
+      padding: 11px 16px;
       background: var(--ppd-surface);
       border-bottom: 1px solid var(--ppd-border);
-      gap: 8px;
+      gap: 10px;
     }
     .p-tabs {
       display: inline-flex;
       background: var(--ppd-surface-hover);
       border: 1px solid var(--ppd-border);
-      padding: 2px;
-      border-radius: 8px;
+      padding: 3px;
+      border-radius: 9px;
       gap: 2px;
     }
     .p-tab {
@@ -828,8 +883,8 @@
       color: var(--ppd-text-secondary);
       font-size: 12px;
       font-weight: 600;
-      padding: 4px 10px;
-      border-radius: 6px;
+      padding: 5px 11px;
+      border-radius: 6.5px;
       cursor: pointer;
       font-family: inherit;
       transition: background var(--ppd-ease), color var(--ppd-ease);
@@ -838,7 +893,7 @@
     .p-tab.active {
       background: var(--ppd-bg);
       color: var(--ppd-brand);
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
     }
     .p-tab-cnt {
       font-size: 10.5px;
@@ -850,23 +905,23 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 28px;
-      height: 28px;
+      width: 30px;
+      height: 30px;
       border: 1px solid var(--ppd-border);
       background: var(--ppd-bg);
       color: var(--ppd-text-secondary);
-      border-radius: 6px;
+      border-radius: 8px;
       cursor: pointer;
       transition: background var(--ppd-ease), color var(--ppd-ease);
     }
     .p-close:hover { background: var(--ppd-surface-hover); color: var(--ppd-text); }
 
     .p-body {
-      padding: 12px;
+      padding: 16px 18px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 14px;
     }
     .opts {
       display: flex;
@@ -979,27 +1034,29 @@
 
     .tbl-wrap {
       border: 1px solid var(--ppd-border);
-      border-radius: 8px;
+      border-radius: 10px;
       max-height: 230px;
       overflow: auto;
     }
-    table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th {
       position: sticky;
       top: 0;
       background: var(--ppd-surface);
-      color: var(--ppd-text-secondary);
+      color: var(--ppd-text-muted);
       font-weight: 600;
+      font-size: 11px;
       text-align: left;
-      padding: 6px 8px;
+      padding: 8px 10px;
       border-bottom: 1px solid var(--ppd-border);
       white-space: nowrap;
       z-index: 1;
     }
     td {
-      padding: 5px 8px;
+      padding: 7.5px 10px;
       border-bottom: 1px solid var(--ppd-border-subtle);
       color: var(--ppd-text);
+      vertical-align: middle;
     }
     tbody tr:hover td { background: var(--ppd-surface); }
     tr:last-child td { border-bottom: none; }
@@ -1007,6 +1064,8 @@
       text-align: right;
       font-variant-numeric: tabular-nums;
       font-family: var(--ppd-font-mono);
+      font-size: 11.5px;
+      white-space: nowrap;
     }
     .tag-skip { color: #94a3b8; }
     .name-cell { max-width: 165px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1131,134 +1190,175 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 6px 12px;
-      font-size: 10.5px;
+      padding: 8px 16px;
+      font-size: 11px;
       color: var(--ppd-text-muted);
       border-top: 1px solid var(--ppd-border-subtle);
       background: var(--ppd-surface);
     }
+    .foot-sign {
+      color: var(--ppd-text-secondary);
+      font-weight: 600;
+    }
 
-    /* Scholarship & Peer Rank Estimator */
+    /* Scholarship & Peer Rank Estimator — Spacious Dashboard Layout */
     .hb-controls {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
+      gap: 10px;
       background: var(--ppd-surface);
       border: 1px solid var(--ppd-border);
-      border-radius: 8px;
-      padding: 7px 9px;
-      font-size: 11.5px;
+      border-radius: 10px;
+      padding: 9px 12px;
     }
     .hb-sel {
       border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      padding: 3px 7px;
-      font-size: 11.5px;
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 12px;
       font-weight: 600;
       color: var(--ppd-text);
       background: var(--ppd-bg);
       font-family: inherit;
+      cursor: pointer;
     }
     .hb-inps {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 7px;
+      gap: 10px;
     }
     .hb-field {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      color: var(--ppd-text-secondary);
-      font-size: 11px;
+      gap: 5px;
+      color: var(--ppd-text-muted);
+      font-size: 11.5px;
       font-weight: 600;
     }
     .hb-num {
-      width: 52px;
+      width: 56px;
       border: 1px solid #cbd5e1;
-      border-radius: 5px;
-      padding: 2.5px 4px;
-      font-size: 11.5px;
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-size: 12px;
       font-weight: 700;
-      font-family: var(--ppd-font-mono);
+      font-variant-numeric: tabular-nums;
       text-align: center;
       color: var(--ppd-text);
       background: var(--ppd-bg);
+      font-family: inherit;
     }
     .hb-cards {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
+      gap: 12px;
     }
     .hb-card {
       border: 1px solid var(--ppd-border);
       border-top: 3px solid var(--ppd-brand);
-      border-radius: 8px;
-      padding: 9px 10px;
+      border-radius: 11px;
+      padding: 13px 15px;
       background: var(--ppd-bg);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 8px;
     }
     .hb-card.major { border-top-color: var(--ppd-blue); }
     .hb-card-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 11px;
-      font-weight: 700;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
       color: var(--ppd-text-secondary);
     }
+    .hb-top-chip {
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--ppd-surface-hover);
+      color: var(--ppd-text);
+    }
+    .hb-hero {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
     .hb-big {
-      font-size: 17px;
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      font-size: 22px;
       font-weight: 800;
-      font-family: var(--ppd-font-mono);
       font-variant-numeric: tabular-nums;
       color: var(--ppd-text);
-      letter-spacing: -0.02em;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+    .hb-big-unit {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ppd-text-muted);
+      letter-spacing: 0;
+    }
+    .hb-rank-chip {
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--ppd-text-secondary);
     }
     .hb-rank-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 11px;
+      gap: 8px;
+      font-size: 12px;
       color: var(--ppd-text-secondary);
       font-variant-numeric: tabular-nums;
     }
     .hb-cutoffs {
-      font-size: 10.5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
       color: var(--ppd-text-muted);
-      font-family: var(--ppd-font-mono);
+      font-variant-numeric: tabular-nums;
       border-top: 1px solid var(--ppd-border-subtle);
-      padding-top: 4px;
-      margin-top: 2px;
+      padding-top: 7px;
+      margin-top: 1px;
     }
     .hb-pill {
-      display: inline-block;
-      font-size: 10.5px;
-      font-weight: 700;
-      padding: 2px 7px;
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3.5px 9px;
       border-radius: 999px;
-      margin-top: 2px;
       align-self: flex-start;
     }
-    .hb-pill.ok { background: #d1fae5; color: #047857; }
-    .hb-pill.close { background: #fef3c7; color: #b45309; }
-    .hb-pill.out { background: #fee2e2; color: #b91c1c; }
+    .hb-pill.ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .hb-pill.close { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+    .hb-pill.out { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
     .hb-gauge {
       background: var(--ppd-surface);
       border: 1px solid var(--ppd-border);
-      border-radius: 8px;
-      padding: 8px 10px;
+      border-radius: 10px;
+      padding: 12px 15px;
     }
     .hb-track {
       position: relative;
-      height: 10px;
+      height: 8px;
       border-radius: 999px;
       background: #e2e8f0;
-      margin: 6px 0 4px;
+      margin: 10px 0 8px;
     }
     .hb-zone {
       position: absolute;
@@ -1266,38 +1366,74 @@
       bottom: 0;
       right: 0;
       border-radius: 0 999px 999px 0;
-      background: linear-gradient(90deg, rgba(16, 185, 129, 0.35), rgba(5, 150, 105, 0.7));
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.35), rgba(5, 150, 105, 0.72));
     }
     .hb-pin-avg {
       position: absolute;
-      top: -2px;
+      top: -3px;
       width: 2px;
       height: 14px;
-      background: #1d4ed8;
+      border-radius: 1px;
+      background: #2563eb;
       transform: translateX(-50%);
     }
     .hb-pin-me {
       position: absolute;
-      top: -3px;
-      width: 14px;
-      height: 14px;
+      top: -4px;
+      width: 16px;
+      height: 16px;
       border-radius: 50%;
       background: var(--ppd-brand);
-      border: 2px solid #ffffff;
-      box-shadow: 0 0 0 1.5px var(--ppd-brand);
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 0 0 1.5px var(--ppd-brand), 0 2px 6px rgba(190, 18, 60, 0.25);
       transform: translateX(-50%);
     }
     .hb-scale-lbls {
       display: flex;
       justify-content: space-between;
-      font-size: 10px;
-      font-family: var(--ppd-font-mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
       color: var(--ppd-text-muted);
     }
-    .hb-note {
+    .hb-hints {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .hb-hint {
+      font-size: 11px;
+      color: var(--ppd-text-secondary);
+      background: var(--ppd-surface);
+      border: 1px solid var(--ppd-border);
+      border-radius: 7px;
+      padding: 5px 10px;
+      line-height: 1.4;
+    }
+    .hb-course-sub {
+      display: block;
       font-size: 10.5px;
       color: var(--ppd-text-muted);
-      line-height: 1.4;
+      max-width: 132px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-top: 1px;
+    }
+    .hb-tag {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-family: var(--ppd-font-sans);
+    }
+    .hb-tag.up { background: #ecfdf5; color: #047857; }
+    .hb-tag.down { background: #fef2f2; color: #b91c1c; }
+    .hb-tag.mid { background: var(--ppd-surface-hover); color: var(--ppd-text-muted); }
+    .hb-note {
+      font-size: 11px;
+      color: var(--ppd-text-muted);
+      line-height: 1.45;
     }
   `;
 
@@ -1556,7 +1692,9 @@
           ${benchHtml}
 
           <div>
-            <div class="sec-lbl">Phân bố điểm chữ cá nhân (${analysis.gradedCourseCount} môn tính GPA)</div>
+            <div class="sec-lbl">
+              Phân bố điểm chữ cá nhân (${analysis.gradedCourseCount} môn tính GPA${analysis.excludedNonGpaCount > 0 ? ` · đã loại ${analysis.excludedNonGpaCount} môn không tính GPA` : ''})
+            </div>
             <div class="dist-bar">${distSegs}</div>
             <div class="dist-pills">${distPills}</div>
           </div>
@@ -1602,9 +1740,12 @@
       }
     } else {
       // Tab 4: Học bổng & Dự đoán xếp hạng (Lớp hành chính & Toàn ngành / khóa)
-      const allDistItems = collectDistributionItems();
+      const rawDistItems = collectDistributionItems();
+      const gpaDistItems = window.PPDStats
+        ? rawDistItems.filter((x) => !window.PPDStats.isNonGpaCourse(x))
+        : rawDistItems;
       const semesters = Array.from(
-        new Set(allDistItems.map((x) => x.hocKy).filter(Boolean))
+        new Set(gpaDistItems.map((x) => x.hocKy).filter(Boolean))
       ).sort((a, b) => b.localeCompare(a));
 
       if (hbSemesterFilter !== 'ALL' && !semesters.includes(hbSemesterFilter)) {
@@ -1613,8 +1754,8 @@
 
       const filteredItems =
         hbSemesterFilter === 'ALL'
-          ? allDistItems
-          : allDistItems.filter((x) => x.hocKy === hbSemesterFilter);
+          ? rawDistItems
+          : rawDistItems.filter((x) => x.hocKy === hbSemesterFilter);
 
       const est =
         window.PPDStats && filteredItems.length > 0
@@ -1629,7 +1770,7 @@
       if (!est) {
         bodyHtml = `
           <div class="status">
-            Cần ít nhất <b>1 môn có phổ điểm + điểm của bạn</b> để ước lượng xếp hạng học bổng. Hãy chạy <b>Crawl</b> (hoặc mở vài môn trên S-Link + nạp QLDT) trước nhé.
+            Cần ít nhất <b>1 môn tính GPA có phổ điểm + điểm của bạn</b> để ước lượng xếp hạng học bổng (các môn Kỹ năng mềm, GDTC, GDQP được tự động loại trừ). Hãy chạy <b>Crawl</b> hoặc nạp <b>QLDT</b> trước nhé.
           </div>
           <div class="btn-row">
             <button type="button" class="btn primary" id="btn-hb-goto-crawl">${ICONS.crawl}<span>Đi tới Crawl phổ điểm</span></button>
@@ -1644,7 +1785,7 @@
           if (c.tier === 'top5') return { cls: 'ok', text: `Rất sáng cửa HB · Top 5% (~${c.seatsTarget} suất)` };
           if (c.tier === 'inTarget') return { cls: 'ok', text: `Trong vùng HB Top ${c.targetTopPct}% (~${c.seatsTarget} suất)` };
           if (c.tier === 'close') return { cls: 'close', text: `Sát ngưỡng · Cần +${fmt(Math.max(0.01, c.deltaToTarget), 2)} GPA (${labelScope})` };
-          return { cls: 'out', text: `Cần +${fmt(Math.max(0.01, c.deltaToTarget), 2)} GPA để vào Top ${c.targetTopPct}%` };
+          return { cls: 'out', text: `Cần +${fmt(Math.max(0.01, c.deltaToTarget), 2)} GPA vào Top ${c.targetTopPct}%` };
         };
         const acBadge = badgeInfo(ac, 'lớp');
         const mcBadge = badgeInfo(mc, 'ngành');
@@ -1654,58 +1795,70 @@
         const avgLeft = toTrackPct(mc.cohortMean4);
         const meLeft = toTrackPct(est.myGpa4);
 
+        const hints = [];
+        if (est.excludedCount > 0) {
+          hints.push(`Đã tự động loại trừ <b>${est.excludedCount} môn không tính GPA</b> (Kỹ năng mềm, GDTC, GDQP).`);
+        }
+        if (est.isLowSample) {
+          hints.push(`Đang ước lượng trên <b>${est.courseCount} môn</b> — hãy Crawl thêm môn cùng học kỳ để dự đoán sát hơn.`);
+        }
+
         bodyHtml = `
           <div class="hb-controls">
             <select id="hb-sem-sel" class="hb-sel" aria-label="Chọn học kỳ tính học bổng">
-              <option value="ALL" ${hbSemesterFilter === 'ALL' ? 'selected' : ''}>Tất cả (${allDistItems.length} môn)</option>
+              <option value="ALL" ${hbSemesterFilter === 'ALL' ? 'selected' : ''}>Tất cả (${gpaDistItems.length} môn GPA)</option>
               ${semesters
                 .map((s) => {
-                  const cnt = allDistItems.filter((x) => x.hocKy === s).length;
+                  const cnt = gpaDistItems.filter((x) => x.hocKy === s).length;
                   return `<option value="${esc(s)}" ${hbSemesterFilter === s ? 'selected' : ''}>HK ${esc(s)} (${cnt} môn)</option>`;
                 })
                 .join('')}
             </select>
             <div class="hb-inps">
-              <label class="hb-field">Lớp HC<input type="number" id="hb-cls-sz" class="hb-num" min="10" max="200" value="${ac.cohortSize}"/></label>
+              <label class="hb-field">Lớp<input type="number" id="hb-cls-sz" class="hb-num" min="10" max="200" value="${ac.cohortSize}"/></label>
               <label class="hb-field">Ngành<input type="number" id="hb-maj-sz" class="hb-num" min="20" max="5000" value="${mc.cohortSize}"/></label>
-              <label class="hb-field">Top HB%<input type="number" id="hb-top-pct" class="hb-num" min="2" max="20" step="1" value="${ac.targetTopPct}"/></label>
+              <label class="hb-field">HB%<input type="number" id="hb-top-pct" class="hb-num" min="2" max="20" step="1" value="${ac.targetTopPct}"/></label>
             </div>
           </div>
 
           <div class="hb-cards">
             <div class="hb-card">
               <div class="hb-card-head">
-                <span>Lớp hành chính (${ac.cohortSize} SV)</span>
-                <span style="font-family:var(--ppd-font-mono)">Top ${ac.estTopPct}%</span>
+                <span>Lớp hành chính · ${ac.cohortSize} SV</span>
+                <span class="hb-top-chip">Top ${ac.estTopPct}%</span>
               </div>
-              <div class="hb-big">~${ac.estHigher} <span style="font-size:12px;font-weight:600;color:var(--ppd-text-secondary)">người cao hơn</span></div>
-              <div class="hb-rank-row">
-                <span>Hạng dự đoán: <b>#${ac.estRank}/${ac.cohortSize}</b></span>
-                <span>TB lớp: <b>${fmt(ac.cohortMean4, 2)}</b></span>
+              <div class="hb-hero">
+                <div class="hb-big">~${ac.estHigher}<span class="hb-big-unit">cao hơn</span></div>
+                <span class="hb-rank-chip">#${ac.estRank}/${ac.cohortSize}</span>
               </div>
               <span class="hb-pill ${acBadge.cls}">${esc(acBadge.text)}</span>
-              <div class="hb-cutoffs">Top 8%: ≥ ${fmt(ac.cutoff8, 2)} · Top 5%: ≥ ${fmt(ac.cutoff5, 2)}</div>
+              <div class="hb-cutoffs">
+                <span>TB lớp <b>${fmt(ac.cohortMean4, 2)}</b></span>
+                <span>Top 8%: ≥ ${fmt(ac.cutoff8, 2)} · 5%: ≥ ${fmt(ac.cutoff5, 2)}</span>
+              </div>
             </div>
 
             <div class="hb-card major">
               <div class="hb-card-head">
-                <span>Toàn ngành / khóa (${mc.cohortSize.toLocaleString('en-US')} SV)</span>
-                <span style="font-family:var(--ppd-font-mono)">Top ${mc.estTopPct}%</span>
+                <span>Toàn ngành / khóa · ${mc.cohortSize.toLocaleString('en-US')} SV</span>
+                <span class="hb-top-chip">Top ${mc.estTopPct}%</span>
               </div>
-              <div class="hb-big">~${mc.estHigher.toLocaleString('en-US')} <span style="font-size:12px;font-weight:600;color:var(--ppd-text-secondary)">người cao hơn</span></div>
-              <div class="hb-rank-row">
-                <span>Hạng dự đoán: <b>#${mc.estRank.toLocaleString('en-US')}/${mc.cohortSize.toLocaleString('en-US')}</b></span>
-                <span>TB ngành: <b>${fmt(mc.cohortMean4, 2)}</b></span>
+              <div class="hb-hero">
+                <div class="hb-big">~${mc.estHigher.toLocaleString('en-US')}<span class="hb-big-unit">cao hơn</span></div>
+                <span class="hb-rank-chip">#${mc.estRank.toLocaleString('en-US')}/${mc.cohortSize.toLocaleString('en-US')}</span>
               </div>
               <span class="hb-pill ${mcBadge.cls}">${esc(mcBadge.text)}</span>
-              <div class="hb-cutoffs">Top 10%: ≥ ${fmt(mc.cutoff10, 2)} · Top 5%: ≥ ${fmt(mc.cutoff5, 2)}</div>
+              <div class="hb-cutoffs">
+                <span>TB ngành <b>${fmt(mc.cohortMean4, 2)}</b></span>
+                <span>Top 10%: ≥ ${fmt(mc.cutoff10, 2)} · 5%: ≥ ${fmt(mc.cutoff5, 2)}</span>
+              </div>
             </div>
           </div>
 
           <div class="hb-gauge">
             <div class="hb-rank-row">
-              <span>GPA nhóm môn đã chọn (${est.courseCount} môn · ${est.totalCredits} TC): <b style="color:var(--ppd-brand);font-family:var(--ppd-font-mono)">${fmt(est.myGpa4, 2)}/4.0</b> (${fmt(est.myGpa10, 2)}/10)</span>
-              <span style="color:var(--ppd-emerald);font-weight:600">Vùng HB ≥ ${fmt(mc.cutoff10, 2)}</span>
+              <span>GPA nhóm chọn (${est.courseCount} môn · ${est.totalCredits} TC): <b style="color:var(--ppd-brand)">${fmt(est.myGpa4, 2)} / 4.0</b> <span style="color:var(--ppd-text-muted)">(${fmt(est.myGpa10, 2)}/10)</span></span>
+              <span style="color:var(--ppd-emerald);font-weight:700">Ngưỡng HB ≥ ${fmt(mc.cutoff10, 2)}</span>
             </div>
             <div class="hb-track">
               <div class="hb-zone" style="left:${zoneLeft}%"></div>
@@ -1714,23 +1867,24 @@
             </div>
             <div class="hb-scale-lbls">
               <span>2.0</span>
-              <span>TB ngành: ${fmt(mc.cohortMean4, 2)}</span>
-              <span>Top 10%: ${fmt(mc.cutoff10, 2)}</span>
-              <span>Top 5%: ${fmt(mc.cutoff5, 2)}</span>
+              <span>TB ngành ${fmt(mc.cohortMean4, 2)}</span>
+              <span>Top 10% (${fmt(mc.cutoff10, 2)})</span>
               <span>4.0</span>
             </div>
           </div>
 
+          ${hints.length ? `<div class="hb-hints">${hints.map((h) => `<div class="hb-hint">${h}</div>`).join('')}</div>` : ''}
+
           <div>
-            <div class="sec-lbl">Đóng góp từng môn vào thứ hạng (${est.courseCount} môn)</div>
-            <div class="tbl-wrap" style="max-height:140px">
+            <div class="sec-lbl">Đóng góp từng môn vào thứ hạng (${est.courseCount} môn tính GPA)</div>
+            <div class="tbl-wrap" style="max-height:215px">
               <table>
                 <thead>
                   <tr>
-                    <th>Mã HP</th>
-                    <th class="num">Bạn (4.0)</th>
-                    <th class="num">Cao hơn (Lớp)</th>
-                    <th class="num">Cao hơn (Ngành)</th>
+                    <th>Học phần</th>
+                    <th class="num">Bạn</th>
+                    <th class="num">Trên (Lớp)</th>
+                    <th class="num">Trên (Ngành)</th>
                     <th class="num">Tác động</th>
                   </tr>
                 </thead>
@@ -1739,13 +1893,17 @@
                     .map((b) => {
                       const tag =
                         b.toanHigherPct <= 15
-                          ? '<span style="color:var(--ppd-emerald);font-weight:700">Kéo hạng ↑</span>'
+                          ? '<span class="hb-tag up">Kéo ↑</span>'
                           : b.diffToan < -0.1
-                          ? '<span style="color:#dc2626;font-weight:700">Kéo tụt ↓</span>'
-                          : '<span style="color:var(--ppd-text-muted)">Trung bình</span>';
+                          ? '<span class="hb-tag down">Kéo ↓</span>'
+                          : '<span class="hb-tag mid">Ổn định</span>';
+                      const showSub = b.tenHocPhan && b.tenHocPhan !== b.maHocPhan;
                       return `
                         <tr>
-                          <td title="${esc(b.tenHocPhan)}"><b>${esc(b.maHocPhan)}</b></td>
+                          <td title="${esc(b.tenHocPhan)}">
+                            <b>${esc(b.maHocPhan)}</b>
+                            ${showSub ? `<span class="hb-course-sub">${esc(b.tenHocPhan)}</span>` : ''}
+                          </td>
                           <td class="num" style="color:var(--ppd-brand);font-weight:700">${fmt(b.myScore10, 1)} (${fmt(b.myGpa4, 1)})</td>
                           <td class="num">${b.lopHigher}/${b.lopTotal} (${b.lopHigherPct}%)</td>
                           <td class="num">${b.toanHigher.toLocaleString('en-US')}/${b.toanTotal.toLocaleString('en-US')} (${b.toanHigherPct}%)</td>
@@ -1760,7 +1918,7 @@
           </div>
 
           <div class="hb-note">
-            Ước lượng xác suất trên thang [0–4.0] (tương quan liên môn ρ = ${est.correlation}) từ phổ điểm ẩn danh của từng học phần; không thu thập thông tin cá nhân sinh viên khác.
+            Ước lượng xác suất trên thang [0–4.0] (ρ = ${est.correlation}) từ phổ điểm ẩn danh của các môn tính GPA; không thu thập thông tin cá nhân sinh viên khác.
           </div>
         `;
       }
@@ -1780,8 +1938,8 @@
           </div>
           <div class="p-body">${bodyHtml}</div>
           <div class="panel-foot">
-            <span>PTIT S-Link Phổ Điểm · v1.6.0</span>
-            <span>Xử lý 100% cục bộ</span>
+            <span>PTIT S-Link Phổ Điểm · v1.8.0</span>
+            <span>by <span class="foot-sign">Hoàng Anh</span> · 100% cục bộ</span>
           </div>
         </div>
       `

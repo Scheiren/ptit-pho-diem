@@ -502,19 +502,41 @@
     return null;
   }
 
+  function isExcludedFromGpa(c) {
+    if (!c) return true;
+    if (root.PPDStats && typeof root.PPDStats.isNonGpaCourse === 'function') {
+      if (root.PPDStats.isNonGpaCourse(c)) return true;
+    } else {
+      const g = String(c.diemChu || '').trim().toUpperCase();
+      if (g && /^(P|X|W|I|M|R)$/.test(g)) return true;
+      const code = normCode(c.maHocPhan);
+      if (/^(SKD|KNM|GDTC|GDQP)\d*/.test(code) || /^BAS110[5-9]$/.test(code) || /^BAS111[01]$/.test(code)) {
+        return true;
+      }
+      const nm = normName(c.tenHocPhan);
+      if (/^k[iy]\s*nang\b/.test(nm) || /giao\s*duc\s*(the\s*chat|quoc\s*phong)/.test(nm)) return true;
+    }
+    return false;
+  }
+
   /**
    * Compute overall GPA summary from imported QLDT courses
+   * (excludes non-GPA PTIT courses: GDTC, GDQP, Kỹ năng mềm / SKD...)
    */
   function computeGpaSummary(courses) {
     const list = Array.isArray(courses) ? courses : cachedState.courses || [];
-    // Deduplicate by maHocPhan keeping highest diemTK10 (exclude P / null / GDQP / GDTC)
     const best = new Map();
     let gradedCount = 0;
+    let excludedNonGpaCount = 0;
 
     for (const c of list) {
       if (c.diemTK10 === null && c.diemThi === null) continue;
       gradedCount++;
-      if (c.diemChu === 'P' || c.diemChu === 'X' || !c.soTinChi || c.diemTK4 === null) continue;
+      if (isExcludedFromGpa(c)) {
+        excludedNonGpaCount++;
+        continue;
+      }
+      if (!c.soTinChi || c.diemTK4 === null) continue;
       const prev = best.get(c.maHocPhan);
       if (!prev || (c.diemTK10 || 0) > (prev.diemTK10 || 0)) {
         best.set(c.maHocPhan, c);
@@ -533,6 +555,7 @@
     return {
       totalRows: list.length,
       gradedCount,
+      excludedNonGpaCount,
       gpaCredits: tcSum,
       gpa4: tcSum > 0 ? Math.round((sum4 / tcSum) * 100) / 100 : null,
       gpa10: tcSum > 0 ? Math.round((sum10 / tcSum) * 100) / 100 : null
@@ -564,16 +587,22 @@
     const letterCounts = {};
     for (const l of letterOrder) letterCounts[l] = 0;
 
+    let excludedNonGpaCount = 0;
+
     for (const c of list) {
       const code = normCode(c.maHocPhan);
       if (!code) continue;
+      if (isExcludedFromGpa(c)) {
+        if (c.diemTK10 !== null || c.diemThi !== null) excludedNonGpaCount++;
+        continue;
+      }
       if (c.diemTK10 === null && c.diemThi === null) {
         if (!bestGraded.has(code) && !ungradedMap.has(code) && c.soTinChi) {
           ungradedMap.set(code, c);
         }
         continue;
       }
-      if (c.diemChu === 'P' || c.diemChu === 'X' || !c.soTinChi || c.diemTK4 === null) continue;
+      if (!c.soTinChi || c.diemTK4 === null) continue;
       const prev = bestGraded.get(code);
       if (!prev || (c.diemTK10 || 0) > (prev.diemTK10 || 0)) {
         bestGraded.set(code, c);
@@ -676,6 +705,7 @@
       currentGpa4,
       currentGpa10,
       gradedCourseCount: bestGraded.size,
+      excludedNonGpaCount,
       letterOrder,
       letterCounts,
       targets,
