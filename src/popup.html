@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PTIT S-Link Phổ Điểm</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="accent-bar" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="header">
+      <div class="brand">
+        <img src="../icons/icon48.png" alt="PTIT S-Link Phổ Điểm" class="logo" />
+        <div>
+          <h1>PTIT S-Link Phổ Điểm</h1>
+          <p class="sub">Phân tích phổ điểm · Crawl · Mục tiêu GPA</p>
+        </div>
+      </div>
+      <span class="status-pill"><span class="dot" aria-hidden="true"></span>v1.6.0</span>
+    </div>
+
+    <div class="stats-row" id="stats-row">
+      <div class="stat-card">
+        <div class="stat-lbl">QLDT đã nhập</div>
+        <div class="stat-val" id="val-qldt">0 môn</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-lbl">GPA hệ 4 / 10</div>
+        <div class="stat-val accent" id="val-gpa">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-lbl">Đã crawl</div>
+        <div class="stat-val" id="val-crawl">0 môn</div>
+      </div>
+    </div>
+
+    <div class="info-box">
+      Mở <b>Tiến trình học tập</b> trên S-Link: chọn môn bất kỳ để xem đồ thị trực tiếp trong cửa sổ, hoặc dùng nút <b>Crawl &amp; QLDT</b> góc dưới bên trái để nhập file Excel QLDT và tính mục tiêu GPA.
+    </div>
+
+    <div class="section-head">
+      <span>Môn học đã xem gần đây</span>
+      <button type="button" class="link-btn" id="btn-clear">Xóa lịch sử</button>
+    </div>
+
+    <div id="history-list" class="history-list">
+      <div class="empty">Chưa có môn nào được mở trên S-Link.</div>
+    </div>
+
+    <div class="footer">
+      <button type="button" class="btn-primary" id="btn-open-slink">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        <span>Mở S-Link Tiến trình học tập</span>
+      </button>
+    </div>
+    <div class="meta-foot">Xử lý 100% cục bộ trên trình duyệt · Manifest V3</div>
+  </div>
+
+  <script src="qldt-import.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
