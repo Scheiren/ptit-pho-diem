@@ -584,7 +584,9 @@
 
     const code = String(course.maHocPhan || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (code) {
-      if (/^(SKD|KNM|GDTC|GDQP)\d*/.test(code)) return true;
+      // Soft-skill 1-credit codes (exclude SKD1108 "Phương pháp luận nghiên cứu khoa học" which is 2 TC & counts in GPA)
+      if (/^(KNM|GDTC|GDQP)\d*/.test(code)) return true;
+      if (/^SKD110[1-4]$/.test(code) || /^SKD1111$/.test(code)) return true;
       if (/^BAS110[5-9]$/.test(code) || /^BAS111[01]$/.test(code)) return true;
     }
 

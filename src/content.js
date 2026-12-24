@@ -13,12 +13,14 @@
   const MSG_SOURCE_INJECT = 'PTIT_PHO_DIEM_INJECT';
   const MSG_SOURCE_CONTENT = 'PTIT_PHO_DIEM_CONTENT';
   const STORAGE_KEY = 'ppd_history_v1';
+  const MANUAL_SCORES_KEY = 'ppd_manual_scores_v1';
   const MAX_HISTORY = 30;
 
   // In-memory state
   const seenPacketIds = new Set();
   // effectiveCourseKey -> { diemThi: { payload, myScore }, diemHocPhan: { payload, myScore } }
   const courseStore = new Map();
+  let manualScoreStore = {};
   const unboundPackets = [];
   const packetListeners = new Set();
   const lastPacketByTab = { diemThi: null, diemHocPhan: null };
@@ -26,6 +28,29 @@
   let lastExtractedPacket = null;
   let lastRenderSig = '';
   let scheduledTimer = null;
+
+  function loadManualScores() {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.get([MANUAL_SCORES_KEY], (res) => {
+          if (!chrome.runtime?.lastError && res && res[MANUAL_SCORES_KEY] && typeof res[MANUAL_SCORES_KEY] === 'object') {
+            manualScoreStore = res[MANUAL_SCORES_KEY];
+            scheduleSync();
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  function saveManualScore(courseKey, tab, val) {
+    if (!courseKey || courseKey === '__active__') return;
+    manualScoreStore[`${courseKey}::${tab}`] = val;
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({ [MANUAL_SCORES_KEY]: manualScoreStore });
+      }
+    } catch (_) {}
+  }
 
   function ensureHostStyle() {
     if (document.getElementById('ppd-host-style')) return;
@@ -364,11 +389,16 @@
     const rawKey = [hocKy, hocPhan, lopTinChi].join('|');
     const courseKey = rawKey !== '||' ? rawKey : '__active__';
 
-    // Layer 5: Previously entered manual score or cached score for this course+tab
+    // Layer 5: Previously entered manual score (in-memory or persisted) or cached score for this course+tab
     if (myScore === null) {
-      const existingRec = courseStore.get(courseKey);
-      const cachedScore = existingRec && existingRec[activeTab] && existingRec[activeTab].myScore;
-      if (cachedScore !== null && cachedScore !== undefined) myScore = cachedScore;
+      const savedManual = manualScoreStore[`${courseKey}::${activeTab}`];
+      if (savedManual !== undefined && savedManual !== null && Number.isFinite(Number(savedManual))) {
+        myScore = Number(savedManual);
+      } else {
+        const existingRec = courseStore.get(courseKey);
+        const cachedScore = existingRec && existingRec[activeTab] && existingRec[activeTab].myScore;
+        if (cachedScore !== null && cachedScore !== undefined) myScore = cachedScore;
+      }
     }
 
     return {
@@ -693,6 +723,7 @@
         onManualScore: (val) => {
           const rec = getOrCreateCourseRecord(ctx.courseKey);
           if (rec[ctx.activeTab]) rec[ctx.activeTab].myScore = val;
+          saveManualScore(ctx.courseKey, ctx.activeTab, val);
           syncUI(true);
         },
         meta: {
@@ -724,16 +755,39 @@
     }
   });
 
+  loadManualScores();
   window.postMessage({ source: MSG_SOURCE_CONTENT, type: 'REQUEST_BUFFER' }, '*');
+
+  function isRelevantMutation(m) {
+    const t = m.target;
+    const el = t && t.nodeType === 1 ? t : t && t.parentElement;
+    if (!el) return false;
+    if (el.closest && (el.closest('.ppd-inline-mount') || el.closest('#ppd-crawler-root'))) {
+      return false;
+    }
+    if (el.closest && el.closest('.ant-modal-root, .ant-modal-wrap, .ant-drawer')) {
+      return true;
+    }
+    if (m.type === 'childList' && m.addedNodes && m.addedNodes.length > 0) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (
+          (n.classList && (n.classList.contains('ant-modal-root') || n.classList.contains('ant-drawer'))) ||
+          (n.querySelector && n.querySelector('.ant-modal-body, .ant-drawer-body'))
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   const observer = new MutationObserver((mutations) => {
     for (const m of mutations) {
-      const t = m.target;
-      if (t && t.closest && (t.closest('.ppd-inline-mount') || t.closest('#ppd-crawler-root'))) {
-        continue;
+      if (isRelevantMutation(m)) {
+        scheduleSync();
+        break;
       }
-      scheduleSync();
-      break;
     }
   });
   observer.observe(document.body || document.documentElement, {

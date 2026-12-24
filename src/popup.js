@@ -27,7 +27,10 @@
 
     historyListEl.innerHTML = list
       .map((item) => {
-        const title = item.meta?.lopTinChi || item.meta?.hocPhan || 'Học phần';
+        const rawLtc = String(item.meta?.lopTinChi || '').trim();
+        const rawHp = String(item.meta?.hocPhan || '').trim();
+        const isBogus = (s) => !s || /^(lớp tín chỉ|học phần|toàn học phần|học kỳ)$/i.test(s);
+        const title = !isBogus(rawLtc) ? rawLtc : !isBogus(rawHp) ? rawHp : 'Học phần';
         const tabLabel = item.meta?.tab === 'diemThi' ? 'Điểm thi' : 'Điểm học phần';
         const avg = item.summary?.lopAvg ?? '—';
         const med = item.summary?.lopMedian ?? '—';

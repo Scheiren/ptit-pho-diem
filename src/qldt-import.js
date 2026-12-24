@@ -510,7 +510,13 @@
       const g = String(c.diemChu || '').trim().toUpperCase();
       if (g && /^(P|X|W|I|M|R)$/.test(g)) return true;
       const code = normCode(c.maHocPhan);
-      if (/^(SKD|KNM|GDTC|GDQP)\d*/.test(code) || /^BAS110[5-9]$/.test(code) || /^BAS111[01]$/.test(code)) {
+      if (
+        /^(KNM|GDTC|GDQP)\d*/.test(code) ||
+        /^SKD110[1-4]$/.test(code) ||
+        /^SKD1111$/.test(code) ||
+        /^BAS110[5-9]$/.test(code) ||
+        /^BAS111[01]$/.test(code)
+      ) {
         return true;
       }
       const nm = normName(c.tenHocPhan);

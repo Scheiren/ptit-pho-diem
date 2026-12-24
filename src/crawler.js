@@ -11,6 +11,7 @@
 
   const STORAGE_KEY = 'ppd_crawled_courses_v1';
   const HISTORY_KEY = 'ppd_history_v1';
+  const PREFS_KEY = 'ppd_panel_prefs_v1';
 
   const ICONS = {
     chart: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
@@ -48,9 +49,71 @@
   let progressCur = 0;
   let progressTotal = 0;
   let crawledMap = new Map();
+  let confirmClearTarget = null; // 'crawl' | 'qldt' | null
+  let confirmClearTimer = null;
 
   let rootEl = null;
   let shadow = null;
+
+  function savePrefs() {
+    try {
+      if (!chrome || !chrome.storage || !chrome.storage.local) return;
+      chrome.storage.local.set({
+        [PREFS_KEY]: {
+          activePanelTab,
+          remainingCreditsInput,
+          hbSemesterFilter,
+          hbClassSize,
+          hbMajorSize,
+          hbClassTopPct
+        }
+      });
+    } catch (_) {}
+  }
+
+  function loadPrefs() {
+    try {
+      if (!chrome || !chrome.storage || !chrome.storage.local) return;
+      chrome.storage.local.get([PREFS_KEY], (res) => {
+        if (chrome.runtime && chrome.runtime.lastError) return;
+        const p = res && res[PREFS_KEY];
+        if (!p || typeof p !== 'object') return;
+        if (['crawl', 'qldt', 'gpa', 'hb'].includes(p.activePanelTab)) activePanelTab = p.activePanelTab;
+        if (p.remainingCreditsInput > 0) remainingCreditsInput = Number(p.remainingCreditsInput);
+        if (typeof p.hbSemesterFilter === 'string' && p.hbSemesterFilter) hbSemesterFilter = p.hbSemesterFilter;
+        if (p.hbClassSize >= 5 && p.hbClassSize <= 300) hbClassSize = Math.round(Number(p.hbClassSize));
+        if (p.hbMajorSize >= 10 && p.hbMajorSize <= 5000) hbMajorSize = Math.round(Number(p.hbMajorSize));
+        if (p.hbClassTopPct >= 1 && p.hbClassTopPct <= 50) hbClassTopPct = Number(p.hbClassTopPct);
+        renderUI();
+      });
+    } catch (_) {}
+  }
+
+  function detectPageDark() {
+    try {
+      const targets = [document.body, document.documentElement];
+      for (const el of targets) {
+        if (!el) continue;
+        const bg = window.getComputedStyle(el).backgroundColor;
+        const m = bg && bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+        if (m && (m[4] === undefined || Number(m[4]) > 0.35)) {
+          const lum = (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) / 255;
+          return lum < 0.42;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function armClearConfirm(target) {
+    confirmClearTarget = target;
+    if (confirmClearTimer) clearTimeout(confirmClearTimer);
+    confirmClearTimer = setTimeout(() => {
+      confirmClearTarget = null;
+      renderUI();
+    }, 3500);
+    renderUI();
+  }
 
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -956,6 +1019,41 @@
       color: var(--ppd-text);
       -webkit-font-smoothing: antialiased;
     }
+    :host(.ppd-dark) {
+      --ppd-bg: #111827;
+      --ppd-surface: #1e293b;
+      --ppd-surface-hover: #273449;
+      --ppd-border: #334155;
+      --ppd-border-subtle: #1e293b;
+      --ppd-text: #f1f5f9;
+      --ppd-text-secondary: #cbd5e1;
+      --ppd-text-muted: #94a3b8;
+      --ppd-brand: #fb7185;
+      --ppd-brand-hover: #f43f5e;
+      --ppd-brand-soft: rgba(225, 29, 72, 0.16);
+      --ppd-brand-border: rgba(251, 113, 133, 0.35);
+      --ppd-emerald: #34d399;
+      --ppd-blue: #60a5fa;
+    }
+    :host(.ppd-dark) .btn { border-color: #475569; }
+    :host(.ppd-dark) .btn.primary { background: #e11d48; border-color: #e11d48; }
+    :host(.ppd-dark) .btn.primary:hover:not(:disabled) { background: #be123c; border-color: #be123c; }
+    :host(.ppd-dark) .status.ok { background: rgba(16, 185, 129, 0.14); border-color: rgba(52, 211, 153, 0.35); color: #6ee7b7; }
+    :host(.ppd-dark) .status.err { background: rgba(239, 68, 68, 0.16); border-color: rgba(248, 113, 113, 0.35); color: #fca5a5; }
+    :host(.ppd-dark) .hb-sel, :host(.ppd-dark) .hb-num, :host(.ppd-dark) .goal-inp, :host(.ppd-dark) .search-inp, :host(.ppd-dark) .paste-area {
+      border-color: #475569;
+      background: #0f172a;
+      color: #f1f5f9;
+    }
+    :host(.ppd-dark) .hb-track { background: #334155; }
+    :host(.ppd-dark) .hb-pill.ok { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border-color: rgba(52, 211, 153, 0.35); }
+    :host(.ppd-dark) .hb-pill.close { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border-color: rgba(251, 191, 36, 0.35); }
+    :host(.ppd-dark) .hb-pill.out { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: rgba(248, 113, 113, 0.35); }
+    :host(.ppd-dark) .hb-tag.up { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+    :host(.ppd-dark) .hb-tag.down { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+    :host(.ppd-dark) .bench-strip { background: rgba(59, 130, 246, 0.14); border-color: rgba(96, 165, 250, 0.35); color: #bfdbfe; }
+    :host(.ppd-dark) .drop-box { border-color: #475569; }
+    :host(.ppd-dark) .drop-box.drag-over { border-color: #fb7185; background: rgba(225, 29, 72, 0.14); }
     *, *::before, *::after { box-sizing: border-box; }
     button:focus-visible, input:focus-visible, textarea:focus-visible {
       outline: 2px solid var(--ppd-brand);
@@ -1146,13 +1244,62 @@
 
     .drop-box {
       border: 1.5px dashed #cbd5e1;
-      border-radius: 9px;
-      padding: 11px 12px;
+      border-radius: 10px;
+      padding: 12px 14px;
       background: var(--ppd-surface);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      flex-wrap: wrap;
+      transition: border-color var(--ppd-ease), background var(--ppd-ease);
+    }
+    .drop-box.drag-over {
+      border-color: var(--ppd-brand);
+      background: var(--ppd-brand-soft);
+    }
+    .btn.warn {
+      background: #dc2626;
+      border-color: #dc2626;
+      color: #ffffff;
+    }
+    .btn.warn:hover:not(:disabled) {
+      background: #b91c1c;
+      border-color: #b91c1c;
+      color: #ffffff;
+    }
+    .search-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .search-inp {
+      flex: 1;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      padding: 5.5px 10px;
+      font-size: 12px;
+      color: var(--ppd-text);
+      background: var(--ppd-bg);
+      font-family: inherit;
+    }
+    .hb-reset-link {
+      border: none;
+      background: transparent;
+      color: var(--ppd-blue);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 4px;
+      font-family: inherit;
+    }
+    .hb-reset-link:hover { text-decoration: underline; }
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       flex-wrap: wrap;
     }
     .drop-box-txt { font-size: 11.5px; color: var(--ppd-text-secondary); line-height: 1.45; }
@@ -1614,6 +1761,7 @@
 
     ensureCrawlerRoot();
     rootEl.style.display = 'block';
+    rootEl.classList.toggle('ppd-dark', detectPageDark());
 
     const list = Array.from(crawledMap.values());
     const okCount = list.filter((r) => r.status === 'ok').length;
@@ -1636,16 +1784,28 @@
           <button type="button" class="btn" id="btn-json" ${list.length === 0 ? 'disabled' : ''}>${ICONS.download}<span>JSON (${list.length})</span></button>
           <button type="button" class="btn" id="btn-csv" ${list.length === 0 ? 'disabled' : ''}>${ICONS.download}<span>CSV</span></button>
           <button type="button" class="btn" id="btn-copy" ${list.length === 0 ? 'disabled' : ''}>${ICONS.copy}<span>Copy</span></button>
-          <button type="button" class="btn" id="btn-clear" ${list.length === 0 || isRunning ? 'disabled' : ''}>${ICONS.trash}<span>Xóa</span></button>
+          <button type="button" class="btn ${confirmClearTarget === 'crawl' ? 'warn' : ''}" id="btn-clear" ${list.length === 0 || isRunning ? 'disabled' : ''}>${ICONS.trash}<span>${confirmClearTarget === 'crawl' ? 'Xác nhận xóa?' : 'Xóa'}</span></button>
         </div>
         <div class="status">
-          <div>${esc(statusText)}</div>
+          <div class="status-row">
+            <span>${esc(statusText)}</span>
+            ${
+              !isRunning && okCount > 0
+                ? `<button type="button" class="hb-reset-link" id="btn-crawl-goto-hb">Xem Học bổng →</button>`
+                : ''
+            }
+          </div>
           ${
             isRunning || progressTotal > 0
               ? `<div class="prog-track"><div class="prog-fill" style="width:${pct}%"></div></div>`
               : ''
           }
         </div>
+        ${
+          list.length > 8
+            ? `<div class="search-row"><input type="search" id="crawl-search" class="search-inp" placeholder="Tìm nhanh mã môn hoặc tên học phần (${list.length} môn)..." /></div>`
+            : ''
+        }
         ${
           list.length > 0
             ? `
@@ -1661,14 +1821,15 @@
                   <th class="num">Thi TB</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody id="crawl-tbody">
                 ${list
                   .map((r) => {
                     const hpL = r.diemHocPhan?.lopTinChi;
                     const hpT = r.diemHocPhan?.toanHocPhan;
                     const thL = r.diemThi?.lopTinChi;
+                    const searchKey = foldNameSimple(`${r.maHocPhan} ${r.tenHocPhan} ${r.hocKy}`);
                     return `
-                    <tr>
+                    <tr data-search="${esc(searchKey)}">
                       <td><b>${esc(r.maHocPhan)}</b></td>
                       <td class="name-cell" title="${esc(r.tenHocPhan)}">${esc(r.tenHocPhan)}</td>
                       <td class="num" style="color:var(--ppd-brand);font-weight:700">${fmt(r.diemTongKetCuaBan, 1)}</td>
@@ -1691,15 +1852,15 @@
         (c) => c.diemTK10 !== null || c.diemThi !== null
       );
       bodyHtml = `
-        <div class="drop-box">
+        <div class="drop-box" id="qldt-drop-box">
           <div class="drop-box-txt">
-            <b>Nhập bảng điểm từ qldt.ptit.edu.vn</b><br/>
-            Hỗ trợ <b>.xlsx</b>, <b>.xls</b>, <b>.csv</b> — tự đồng bộ Điểm thi &amp; Tổng kết vào đồ thị S-Link.
+            <b>Kéo thả hoặc chọn file bảng điểm QLDT</b><br/>
+            Hỗ trợ <b>.xlsx</b>, <b>.xls</b>, <b>.csv</b> từ <b>qldt.ptit.edu.vn</b> — tự đồng bộ vào đồ thị S-Link.
           </div>
           <div class="btn-row">
             <input type="file" id="qldt-file" accept=".xlsx,.xls,.csv,.tsv,.txt" style="display:none" />
-            <button type="button" class="btn primary" id="btn-pick-qldt">${ICONS.upload}<span>Chọn file QLDT</span></button>
-            ${qldtCount > 0 ? `<button type="button" class="btn" id="btn-clear-qldt">${ICONS.trash}<span>Xóa (${qldtCount})</span></button>` : ''}
+            <button type="button" class="btn primary" id="btn-pick-qldt">${ICONS.upload}<span>Chọn file</span></button>
+            ${qldtCount > 0 ? `<button type="button" class="btn ${confirmClearTarget === 'qldt' ? 'warn' : ''}" id="btn-clear-qldt">${ICONS.trash}<span>${confirmClearTarget === 'qldt' ? 'Xác nhận xóa?' : `Xóa (${qldtCount})`}</span></button>` : ''}
           </div>
         </div>
 
@@ -1722,6 +1883,11 @@
             <div class="gpa-tile"><div class="lbl">GPA hệ 10</div><div class="val">${fmt(gpaInfo.gpa10, 2)}</div></div>
             <div class="gpa-tile"><div class="lbl">Tín chỉ GPA</div><div class="val">${gpaInfo.gpaCredits}</div></div>
           </div>
+          ${
+            gradedCourses.length > 8
+              ? `<div class="search-row"><input type="search" id="qldt-search" class="search-inp" placeholder="Tìm nhanh mã môn, tên môn hoặc học kỳ (${gradedCourses.length} môn)..." /></div>`
+              : ''
+          }
           <div class="tbl-wrap">
             <table>
               <thead>
@@ -1734,11 +1900,11 @@
                   <th class="num">Chữ</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody id="qldt-tbody">
                 ${gradedCourses
                   .map(
                     (c) => `
-                  <tr>
+                  <tr data-search="${esc(foldNameSimple(`${c.maHocPhan} ${c.tenHocPhan} ${c.hocKyCode}`))}">
                     <td><b>${esc(c.maHocPhan)}</b></td>
                     <td class="name-cell" title="${esc(c.tenHocPhan)}">${esc(c.tenHocPhan)}</td>
                     <td class="num">${esc(c.hocKyCode || '—')}</td>
@@ -1771,8 +1937,8 @@
         const bench = computeCrawlBenchmark();
 
         const letterColors = {
-          'A+': '#047857', A: '#059669', 'B+': '#1d4ed8', B: '#2563eb',
-          'C+': '#b45309', C: '#d97706', 'D+': '#c2410c', D: '#ea580c', F: '#dc2626'
+          'A+': '#ca8a04', A: '#10b981', 'B+': '#2563eb', B: '#06b6d4',
+          'C+': '#8b5cf6', C: '#f97316', 'D+': '#c2410c', D: '#ef4444', F: '#991b1b'
         };
         const totalGraded = Math.max(1, analysis.gradedCourseCount);
         const distSegs = analysis.letterOrder
@@ -1977,7 +2143,7 @@
             </select>
             <div class="hb-inps">
               <label class="hb-field">Lớp<input type="number" id="hb-cls-sz" class="hb-num" min="10" max="200" value="${ac.cohortSize}"/></label>
-              <label class="hb-field">Ngành<input type="number" id="hb-maj-sz" class="hb-num" min="20" max="5000" value="${mc.cohortSize}"/></label>
+              <label class="hb-field">Ngành<input type="number" id="hb-maj-sz" class="hb-num" min="20" max="5000" value="${mc.cohortSize}"/>${hbMajorSize !== null ? `<button type="button" class="hb-reset-link" id="btn-hb-reset-maj" title="Đặt lại sĩ số ngành tự động (${est.autoMajorSize} SV)">Tự động</button>` : ''}</label>
               <label class="hb-field">HB%<input type="number" id="hb-top-pct" class="hb-num" min="2" max="20" step="1" value="${ac.targetTopPct}"/></label>
             </div>
           </div>
@@ -2099,7 +2265,7 @@
           </div>
           <div class="p-body">${bodyHtml}</div>
           <div class="panel-foot">
-            <span>PTIT S-Link Phổ Điểm · v1.8.1</span>
+            <span>PTIT S-Link Phổ Điểm · v1.9.0</span>
             <span>by <span class="foot-sign">Hoàng Anh</span> · 100% cục bộ</span>
           </div>
         </div>
@@ -2130,6 +2296,8 @@
       shadow.querySelectorAll('[data-ptab]').forEach((btn) => {
         btn.addEventListener('click', () => {
           activePanelTab = btn.getAttribute('data-ptab');
+          confirmClearTarget = null;
+          savePrefs();
           renderUI();
         });
       });
@@ -2171,9 +2339,35 @@
           });
         }
 
+        const btnGotoHb = shadow.getElementById('btn-crawl-goto-hb');
+        if (btnGotoHb) {
+          btnGotoHb.addEventListener('click', () => {
+            activePanelTab = 'hb';
+            savePrefs();
+            renderUI();
+          });
+        }
+
+        const crawlSearch = shadow.getElementById('crawl-search');
+        const crawlTbody = shadow.getElementById('crawl-tbody');
+        if (crawlSearch && crawlTbody) {
+          crawlSearch.addEventListener('input', () => {
+            const q = foldNameSimple(crawlSearch.value);
+            crawlTbody.querySelectorAll('tr').forEach((tr) => {
+              const key = tr.getAttribute('data-search') || '';
+              tr.style.display = !q || key.includes(q) ? '' : 'none';
+            });
+          });
+        }
+
         const btnClear = shadow.getElementById('btn-clear');
         if (btnClear) {
           btnClear.addEventListener('click', () => {
+            if (confirmClearTarget !== 'crawl') {
+              armClearConfirm('crawl');
+              return;
+            }
+            confirmClearTarget = null;
             crawledMap.clear();
             progressCur = 0;
             progressTotal = 0;
@@ -2183,26 +2377,54 @@
           });
         }
       } else if (activePanelTab === 'qldt') {
+        const importQldtFile = async (file) => {
+          if (!file || !window.PPDQldt) return;
+          try {
+            const parsed = await window.PPDQldt.parseQldtFile(file);
+            window.PPDQldt.saveState(parsed);
+            enrichCrawledWithQldt();
+            if (window.__PPD_BRIDGE__) window.__PPD_BRIDGE__.forceResync();
+            qldtStatusIsError = false;
+            const g = window.PPDQldt.computeGpaSummary(parsed.courses);
+            qldtStatus = `Đã nhập thành công ${g.gradedCount} môn có điểm (${parsed.courses.length} dòng) từ "${file.name}".`;
+          } catch (err) {
+            qldtStatusIsError = true;
+            qldtStatus = err.message || String(err);
+          }
+          renderUI();
+        };
+
         const fileInput = shadow.getElementById('qldt-file');
         const btnPick = shadow.getElementById('btn-pick-qldt');
         if (btnPick && fileInput) {
           btnPick.addEventListener('click', () => fileInput.click());
-          fileInput.addEventListener('change', async () => {
-            const file = fileInput.files && fileInput.files[0];
-            if (!file || !window.PPDQldt) return;
-            try {
-              const parsed = await window.PPDQldt.parseQldtFile(file);
-              window.PPDQldt.saveState(parsed);
-              enrichCrawledWithQldt();
-              if (window.__PPD_BRIDGE__) window.__PPD_BRIDGE__.forceResync();
-              qldtStatusIsError = false;
-              const g = window.PPDQldt.computeGpaSummary(parsed.courses);
-              qldtStatus = `Đã nhập thành công ${g.gradedCount} môn có điểm (${parsed.courses.length} dòng) từ "${file.name}".`;
-            } catch (err) {
-              qldtStatusIsError = true;
-              qldtStatus = err.message || String(err);
-            }
-            renderUI();
+          fileInput.addEventListener('change', () => importQldtFile(fileInput.files && fileInput.files[0]));
+        }
+
+        const dropBox = shadow.getElementById('qldt-drop-box');
+        if (dropBox) {
+          dropBox.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropBox.classList.add('drag-over');
+          });
+          dropBox.addEventListener('dragleave', () => dropBox.classList.remove('drag-over'));
+          dropBox.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropBox.classList.remove('drag-over');
+            const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            if (f) importQldtFile(f);
+          });
+        }
+
+        const qldtSearch = shadow.getElementById('qldt-search');
+        const qldtTbody = shadow.getElementById('qldt-tbody');
+        if (qldtSearch && qldtTbody) {
+          qldtSearch.addEventListener('input', () => {
+            const q = foldNameSimple(qldtSearch.value);
+            qldtTbody.querySelectorAll('tr').forEach((tr) => {
+              const key = tr.getAttribute('data-search') || '';
+              tr.style.display = !q || key.includes(q) ? '' : 'none';
+            });
           });
         }
 
@@ -2230,6 +2452,11 @@
         const btnClearQldt = shadow.getElementById('btn-clear-qldt');
         if (btnClearQldt) {
           btnClearQldt.addEventListener('click', () => {
+            if (confirmClearTarget !== 'qldt') {
+              armClearConfirm('qldt');
+              return;
+            }
+            confirmClearTarget = null;
             if (window.PPDQldt) {
               window.PPDQldt.saveState({ importedAt: null, fileName: '', courses: [] });
               if (window.__PPD_BRIDGE__) window.__PPD_BRIDGE__.forceResync();
@@ -2244,6 +2471,7 @@
         if (btnGotoQldt) {
           btnGotoQldt.addEventListener('click', () => {
             activePanelTab = 'qldt';
+            savePrefs();
             renderUI();
           });
         }
@@ -2253,20 +2481,22 @@
             const v = Number(inpRem.value);
             if (Number.isFinite(v) && v > 0) {
               remainingCreditsInput = v;
+              savePrefs();
               renderUI();
             }
           });
         }
       } else {
         const btnGoCrawl = shadow.getElementById('btn-hb-goto-crawl');
-        if (btnGoCrawl) btnGoCrawl.addEventListener('click', () => { activePanelTab = 'crawl'; renderUI(); });
+        if (btnGoCrawl) btnGoCrawl.addEventListener('click', () => { activePanelTab = 'crawl'; savePrefs(); renderUI(); });
         const btnGoQldt = shadow.getElementById('btn-hb-goto-qldt');
-        if (btnGoQldt) btnGoQldt.addEventListener('click', () => { activePanelTab = 'qldt'; renderUI(); });
+        if (btnGoQldt) btnGoQldt.addEventListener('click', () => { activePanelTab = 'qldt'; savePrefs(); renderUI(); });
 
         const selSem = shadow.getElementById('hb-sem-sel');
         if (selSem) {
           selSem.addEventListener('change', () => {
             hbSemesterFilter = selSem.value;
+            savePrefs();
             renderUI();
           });
         }
@@ -2274,26 +2504,43 @@
         if (inpCls) {
           inpCls.addEventListener('change', () => {
             const v = Number(inpCls.value);
-            if (Number.isFinite(v) && v >= 5) { hbClassSize = Math.round(v); renderUI(); }
+            if (Number.isFinite(v) && v >= 5) { hbClassSize = Math.round(v); savePrefs(); renderUI(); }
           });
         }
         const inpMaj = shadow.getElementById('hb-maj-sz');
         if (inpMaj) {
           inpMaj.addEventListener('change', () => {
             const v = Number(inpMaj.value);
-            if (Number.isFinite(v) && v >= 10) { hbMajorSize = Math.round(v); renderUI(); }
+            if (Number.isFinite(v) && v >= 10) { hbMajorSize = Math.round(v); savePrefs(); renderUI(); }
+          });
+        }
+        const btnResetMaj = shadow.getElementById('btn-hb-reset-maj');
+        if (btnResetMaj) {
+          btnResetMaj.addEventListener('click', () => {
+            hbMajorSize = null;
+            savePrefs();
+            renderUI();
           });
         }
         const inpTop = shadow.getElementById('hb-top-pct');
         if (inpTop) {
           inpTop.addEventListener('change', () => {
             const v = Number(inpTop.value);
-            if (Number.isFinite(v) && v >= 1 && v <= 50) { hbClassTopPct = v; renderUI(); }
+            if (Number.isFinite(v) && v >= 1 && v <= 50) { hbClassTopPct = v; savePrefs(); renderUI(); }
           });
         }
       }
     }
   }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !panelOpen || isRunning) return;
+    const activeEl = shadow && shadow.activeElement;
+    if (activeEl && /^(INPUT|TEXTAREA|SELECT)$/i.test(activeEl.tagName)) return;
+    panelOpen = false;
+    confirmClearTarget = null;
+    renderUI();
+  });
 
   let routeTimer = null;
   let lastSeenCardCount = -1;
@@ -2316,6 +2563,7 @@
     subtree: true
   });
 
+  loadPrefs();
   if (window.PPDQldt) {
     window.PPDQldt.loadState(() => {
       repairAllCrawled();

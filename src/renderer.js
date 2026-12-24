@@ -367,6 +367,19 @@
       font-size: 11.5px;
       font-weight: 700;
       font-family: var(--ppd-font-mono);
+      border: none;
+    }
+    .ppd-my-score-pill.editable {
+      cursor: pointer;
+      transition: filter var(--ppd-ease), transform var(--ppd-ease);
+    }
+    .ppd-my-score-pill.editable:hover {
+      filter: brightness(1.12);
+    }
+    .ppd-quick-inp.invalid {
+      border-color: #ef4444;
+      background: #fef2f2;
+      color: #991b1b;
     }
     .ppd-my-metrics {
       display: flex;
@@ -545,10 +558,10 @@
     const isDark = Boolean(options.isDark);
 
     const W = 760;
-    const H = 248;
+    const H = 252;
     const padL = 40;
     const padR = 16;
-    const padT = 42;
+    const padT = 46;
     const padB = 42;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
@@ -849,7 +862,7 @@
         }
       }
 
-      const by = row === 0 ? 2 : 21;
+      const by = row === 0 ? 1 : 23;
       placed.push({ ...m, bx, by, pw, ph, row });
     }
 
@@ -1297,7 +1310,11 @@
             <div class="ppd-my-left">
               ${ICONS.award}
               <span>Điểm của bạn</span>
-              <span class="ppd-my-score-pill">${fmt(myPos.score, 2)} · ${esc(myPos.letter)}</span>
+              ${
+                onManualScore
+                  ? `<button type="button" class="ppd-my-score-pill editable" data-action="edit-score" title="Bấm để chỉnh điểm hiển thị trên đồ thị">${fmt(myPos.score, 2)} · ${esc(myPos.letter)}</button>`
+                  : `<span class="ppd-my-score-pill">${fmt(myPos.score, 2)} · ${esc(myPos.letter)}</span>`
+              }
             </div>
             <div class="ppd-my-metrics">
               <span>Hạng <b>#${myPos.rank}/${fmtInt(myPos.total)}</b> (Top ${fmt(myPos.topPct, 1)}%)</span>
@@ -1365,15 +1382,16 @@
         myScore: curMyScore
       });
 
-      const quickScoreHtml =
-        !myPos && onManualScore
-          ? state.editingScore
-            ? `<span class="ppd-quick-score">
-                <input type="text" id="ppd-manual-score" class="ppd-quick-inp" placeholder="vd: 6.3" aria-label="Nhập điểm của bạn" />
-                <button type="button" class="ppd-chip-btn brand-chip" data-action="save-score">${ICONS.check}</button>
-              </span>`
-            : `<button type="button" class="ppd-chip-btn brand-chip" data-action="edit-score" title="Nhập nhanh điểm của bạn nếu S-Link không tự hiện">${ICONS.plus}<span>Điểm bạn</span></button>`
-          : '';
+      const quickScoreHtml = onManualScore
+        ? state.editingScore
+          ? `<span class="ppd-quick-score">
+              <input type="text" id="ppd-manual-score" class="ppd-quick-inp" value="${myPos ? fmt(myPos.score, 2) : ''}" placeholder="vd: 6.3" aria-label="Nhập điểm của bạn" />
+              <button type="button" class="ppd-chip-btn brand-chip" data-action="save-score" title="Lưu (Enter)">${ICONS.check}</button>
+            </span>`
+          : !myPos
+          ? `<button type="button" class="ppd-chip-btn brand-chip" data-action="edit-score" title="Nhập nhanh điểm của bạn nếu S-Link không tự hiện">${ICONS.plus}<span>Điểm bạn</span></button>`
+          : ''
+        : '';
 
       const leftControls = [];
       if (allowTabSwitch && hasOtherTab) {
@@ -1571,25 +1589,34 @@
         });
       });
 
-      const editScoreBtn = shadow.querySelector('[data-action="edit-score"]');
-      if (editScoreBtn) {
-        editScoreBtn.addEventListener('click', () => {
+      shadow.querySelectorAll('[data-action="edit-score"]').forEach((btn) => {
+        btn.addEventListener('click', () => {
           state.editingScore = true;
           paint();
           const inp = shadow.getElementById('ppd-manual-score');
-          if (inp) inp.focus();
+          if (inp) {
+            inp.focus();
+            inp.select();
+          }
         });
-      }
+      });
 
       const saveManual = () => {
         const inp = shadow.getElementById('ppd-manual-score');
         if (!inp || !onManualScore) return;
         const raw = inp.value.trim();
-        if (!raw) return;
+        if (!raw) {
+          inp.classList.add('invalid');
+          inp.focus();
+          return;
+        }
         const n = Number(raw.replace(',', '.'));
         if (Number.isFinite(n) && n >= 0 && n <= 10) {
           state.editingScore = false;
           onManualScore(n);
+        } else {
+          inp.classList.add('invalid');
+          inp.select();
         }
       };
       const saveScoreBtn = shadow.querySelector('[data-action="save-score"]');
